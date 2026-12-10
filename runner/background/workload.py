@@ -3,6 +3,7 @@
 import os
 import signal
 import time
+from pathlib import Path
 
 ALGORITHM = "lcg64-v1"
 MASK = (1 << 64) - 1
@@ -100,6 +101,16 @@ def run_phase(channel, deadline, seed, iterations, samples=None):
     return first, observed, False
 
 
+def scheduling_facts():
+    proc = Path("/proc/self")
+    cgroup = (proc / "cgroup").read_text(encoding="utf-8").strip()
+    try:
+        autogroup = (proc / "autogroup").read_text(encoding="utf-8").strip() or None
+    except OSError:
+        autogroup = None
+    return {"cgroup": cgroup, "autogroup": autogroup}
+
+
 def worker(channel, worker_id, cpus, iterations):
     # 父进程处理整个进程组的停止信号，并通过管道统一停止子进程。
     signal.signal(signal.SIGINT, signal.SIG_IGN)
@@ -113,7 +124,7 @@ def worker(channel, worker_id, cpus, iterations):
         if actual_cpus != set(cpus):
             raise ValueError(f"CPU 亲和性回读不符：{sorted(actual_cpus)}")
         facts["cpus"] = sorted(actual_cpus)
-        channel.send(("ready", facts))
+        channel.send(("ready", dict(facts, **scheduling_facts())))
         command, plan = channel.recv()
         samples = None
         if command == "start":
@@ -139,7 +150,8 @@ def worker(channel, worker_id, cpus, iterations):
                             boundaries["actual_start_ns"] = first
                         boundaries.update(actual_end_ns=last, actual_sample_start_ns=first,
                                           actual_sample_end_ns=last)
-        channel.send(("done", dict(facts, **boundaries,
+        # 退出前重新读取，保留运行期间发生的组调度变化。
+        channel.send(("done", dict(facts, **boundaries, **scheduling_facts(),
                                   completed_tasks=samples.total_count if samples else 0,
                                   checksum=f"{samples.total_checksum if samples else 0:016x}")))
     except (EOFError, BrokenPipeError):

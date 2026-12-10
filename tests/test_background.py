@@ -10,8 +10,9 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
-from runner.background.workload import INTERVAL_NS, MASK, Samples, iterate
+from runner.background.workload import INTERVAL_NS, MASK, Samples, iterate, worker
 from tools.validate_run import SCHEMA_PATH, _check_schema, _read_csv, _read_json
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -48,6 +49,37 @@ class SampleAccounting(unittest.TestCase):
     def test_algorithm_known_answers(self):
         self.assertEqual(iterate(1, 1), 0x6C576FAC43FD007C)
         self.assertEqual(iterate(1, 3), 0xA5FAE1992097AA0E)
+
+
+class WorkerSchedulingFacts(unittest.TestCase):
+    def test_ready_and_done_report_observed_groups_and_handle_unavailable_autogroup(self):
+        cases = (("/autogroup-18 nice 5\n", "/autogroup-18 nice 5"),
+                 (FileNotFoundError(), None), (PermissionError(), None), ("\n", None))
+        for autogroup_read, expected in cases:
+            with self.subTest(autogroup_read=autogroup_read):
+                contents = {
+                    Path("/proc/self/cgroup"): iter(("2:cpu,cpuacct:/before\n0::/before\n", "0::/after\n")),
+                    Path("/proc/self/autogroup"): iter(("/autogroup-17 nice 0\n", autogroup_read)),
+                }
+
+                def read_proc(path, *, encoding):
+                    self.assertEqual(encoding, "utf-8")
+                    value = next(contents[path])
+                    if isinstance(value, OSError):
+                        raise value
+                    return value
+
+                channel = Mock()
+                channel.recv.return_value = ("stop", None)
+                with patch.object(Path, "read_text", read_proc), patch.object(signal, "signal"), \
+                        patch.object(os, "sched_setaffinity", create=True), \
+                        patch.object(os, "sched_getaffinity", return_value={0}, create=True):
+                    worker(channel, worker_id=0, cpus=[0], iterations=1)
+                (ready, done) = [call.args[0] for call in channel.send.call_args_list]
+                self.assertEqual((ready[0], done[0]), ("ready", "done"))
+                self.assertEqual((ready[1]["cgroup"], ready[1]["autogroup"]),
+                                 ("2:cpu,cpuacct:/before\n0::/before", "/autogroup-17 nice 0"))
+                self.assertEqual((done[1]["cgroup"], done[1]["autogroup"]), ("0::/after", expected))
 
 
 @unittest.skipUnless(sys.platform == "linux", "需要 Linux CPU 亲和性和进程行为")
@@ -100,6 +132,13 @@ class BackgroundProcess(unittest.TestCase):
         for worker in ready["workers"]:
             self.assertEqual(worker["cpus"], self.cpus)
             self.assertEqual(os.sched_getaffinity(worker["pid"]), set(self.cpus))
+            proc = Path(f"/proc/{worker['pid']}")
+            self.assertEqual(worker["cgroup"], (proc / "cgroup").read_text(encoding="utf-8").strip())
+            try:
+                autogroup = (proc / "autogroup").read_text(encoding="utf-8").strip() or None
+            except OSError:
+                autogroup = None
+            self.assertEqual(worker["autogroup"], autogroup)
         return ready
 
     def send(self, command, start=None):
@@ -153,7 +192,8 @@ class BackgroundProcess(unittest.TestCase):
         for worker in done["workers"]:
             wid = worker["worker_id"]
             pid = worker["pid"]
-            self.assertIn(dict(worker_id=wid, pid=pid, cpus=self.cpus), ready["workers"])
+            ready_worker = next(entry for entry in ready["workers"] if entry["worker_id"] == wid)
+            self.assertEqual({key: worker[key] for key in ready_worker}, ready_worker)
             self.assertGreaterEqual(worker["actual_start_ns"], start)
             self.assertGreaterEqual(worker["actual_sample_start_ns"], sample)
             self.assertGreaterEqual(worker["actual_sample_end_ns"], end)
