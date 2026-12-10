@@ -1,0 +1,85 @@
+"""从共享合成样例验证分母、可用性与跨 CPU 等待。"""
+
+from pathlib import Path
+import csv
+import json
+import shutil
+import tempfile
+import unittest
+
+from analyze.main import analyze
+from tools.validate_run import validate_run
+
+FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/s0/valid-run"
+
+
+class AnalyzeRun(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.run = Path(temp.name) / "run"
+        shutil.copytree(FIXTURE, self.run)
+
+    def patch_json(self, name, mutate):
+        path = self.run / f"{name}.json"
+        value = json.loads(path.read_text())
+        mutate(value)
+        path.write_text(json.dumps(value))
+
+    def analyze(self, timeline=None):
+        summary = analyze(self.run, timeline)
+        self.assertEqual(validate_run(self.run), [])
+        return summary
+
+    def test_sample_metrics_and_migrated_preemption(self):
+        timeline = self.run / "timeline.csv"
+        summary = self.analyze(timeline)
+        self.assertFalse(summary["eligibility"]["performance_comparison"])
+        m = summary["metrics"]
+        self.assertEqual((m["stage_p95_ns"], m["stage_over_budget_ratio"]), (9_000_000, 0.25))
+        self.assertEqual((m["update_late_count"], m["update_coalesced_count"], m["update_unsubmitted_count"]), (4, 1, 1))
+        self.assertEqual(m["request_to_submit_p99_ns"], 10_600_000)
+        self.assertEqual(m["background_tasks"], 22)
+        by_thread = {row["thread_key"]: row for row in summary["thread_metrics"]}
+        self.assertEqual(by_thread["gui-1"]["runnable_wait_ns"], 4_400_000)
+        self.assertFalse(by_thread["render-1"]["precise"])
+        self.assertIsNone(by_thread["render-1"]["running_ns"])
+        with timeline.open(newline="") as stream:
+            waits = [(int(row["start_ns"]), int(row["end_ns"]), row["cpu"]) for row in csv.DictReader(stream)
+                     if row["thread_key"] == "gui-1" and row["state"] == "runnable"]
+        self.assertIn((1_035_000_000, 1_037_000_000, "0"), waits)
+        self.assertIn((1_037_000_000, 1_039_000_000, "1"), waits)
+
+    def test_warmup_excluded_and_stage_can_end_after_window(self):
+        self.patch_json("config", lambda d: d["measurement"].update(warmup_ns=16_666_667, duration_ns=43_333_333))
+        file = self.run / "app_events.csv"
+        file.write_text(file.read_text().replace("24,1053500000,", "24,1060500000,"))
+        m = self.analyze()["metrics"]
+        self.assertEqual(m["update_planned_count"], 3)
+        self.assertEqual(m["stage_count"], 3)
+        self.assertEqual(m["stage_p99_ns"], 10_000_000)
+        self.assertIsNone(m["submit_interval_p95_ns"])
+        self.assertIsNone(m["background_tasks"], "跨窗口任务数不能按比例猜测")
+
+    def test_unverified_clocks_and_loss_suppress_derived_metrics(self):
+        self.patch_json("metadata", lambda d: d["clock"]["alignment"].update(state="unverified"))
+        self.patch_json("status", lambda d: d["lost_events"].update(app=1))
+        summary = self.analyze()
+        self.assertFalse(summary["eligibility"]["request_latency"])
+        self.assertFalse(summary["eligibility"]["scheduler_attribution"])
+        self.assertIsNone(summary["metrics"]["request_to_submit_p99_ns"])
+        self.assertIsNone(summary["metrics"]["submit_interval_p99_ns"])
+        self.assertIsNone(summary["metrics"]["update_unsubmitted_count"])
+        self.assertEqual(summary["metrics"]["stage_count"], 4)
+
+    def test_malformed_raw_input_does_not_replace_summary(self):
+        summary = (self.run / "summary.json").read_bytes()
+        with (self.run / "app_events.csv").open("a") as stream:
+            stream.write("broken,row\n")
+        with self.assertRaisesRegex(ValueError, "不符合契约"):
+            analyze(self.run)
+        self.assertEqual((self.run / "summary.json").read_bytes(), summary)
+
+
+if __name__ == "__main__":
+    unittest.main()

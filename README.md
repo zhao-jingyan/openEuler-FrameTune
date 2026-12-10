@@ -42,7 +42,7 @@ Qt 应用：场景修订、帧阶段、工作时长、目标线程
 | collector | 调度轨迹采集与导出 | 待开发 |
 | controller | 固定与动态策略、超时撤销和状态恢复 | 待开发 |
 | runner | 实验编排、运行目录和元数据 | 已支持默认策略、无竞争冒烟 |
-| analyze | 统计指标、归因时间线和对照图 | 待开发 |
+| analyze | 应用统计、后台吞吐与逐线程调度时间线 | 已实现离线统计；实机调度归因待 K2 |
 
 模块统一遵守 [S0 接口契约](docs/interface-contract.md)。在 Linux 图形会话内，按[目标环境说明](docs/environment-setup.md)安装依赖后，运行：
 
@@ -52,6 +52,7 @@ python3 -m venv .venv
 cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build build
 run_dir=$(.venv/bin/python -m runner --config configs/e1-light.json --output-root runs)
+.venv/bin/python -m analyze --run-dir "$run_dir"
 .venv/bin/python tools/validate_run.py "$run_dir"
 ```
 

@@ -103,7 +103,7 @@ schema 中指标带有 `x-unit`。分析约定：阶段 p95/p99 使用入口落�
 
 ## 模块 CLI 与就绪协议
 
-下表定义命令契约。当前 demo 与 runner 支持 E1 默认策略、无竞争且关闭调度采集的组合，运行后仅做契约检查，summary 保持 `not_run`。各模块提供同名入口；公共 --help/--version 必须可用，--version 输出组件版本与契约版本。
+下表定义命令契约。当前 demo 与 runner 支持 E1 默认策略、无竞争且关闭调度采集的组合，runner 先做契约检查，summary 保持 `not_run`；可随后单独运行分析器更新 summary。各模块提供同名入口；公共 --help/--version 必须可用，--version 输出组件版本与契约版本。
 
 | 模块 | 入口与参数 |
 | --- | --- |
@@ -137,5 +137,7 @@ python3 -m venv .venv
 .venv/bin/python tools/validate_run.py fixtures/s0/valid-run
 .venv/bin/python -m unittest discover -s tests -v
 ```
+
+分析器可用 `--timeline PATH` 另存已对齐的逐线程区间；未覆盖或无法重建的区间标为 `unknown`。样本窗内的更新计数以绝对计划槽位为分母，消费和首次提交可以延伸到排空期。背景吞吐要求各 worker 的采样区间完整覆盖共同窗口，不按比例拆分跨界任务数。
 
 改变 schema 时必须同时更新样例和边界测试。S0 验收是这些文件与命令能为 D0/C0/B0/N0/R0/Y0 提供共同接口；真实线程识别、修订关联、时钟与测量开销仍分别等待 E1、K1、K2、K3。

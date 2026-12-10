@@ -76,8 +76,8 @@ def _read_csv(path, specification, schema, errors):
     return rows
 
 
-def validate_run(path: Path) -> list[str]:
-    """返回契约错误；失败运行如实记录且未声明性能资格时也可返回空列表。"""
+def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
+    """返回契约错误；可将校验通过的数据交给分析器，避免重复读验大文件。"""
     path = Path(path)
     errors = []
     if not path.is_dir():
@@ -85,7 +85,8 @@ def validate_run(path: Path) -> list[str]:
     schema = _read_json(SCHEMA_PATH)
     Draft202012Validator.check_schema(schema)
     documents = {}
-    for name in ("config", "metadata", "status", "summary"):
+    document_names = ("config", "metadata", "status", "summary") if include_summary else ("config", "metadata", "status")
+    for name in document_names:
         file = path / f"{name}.json"
         if not file.exists():
             continue
@@ -103,7 +104,9 @@ def validate_run(path: Path) -> list[str]:
     if status["state"] not in ("completed", "failed", "interrupted"):
         errors.append("仅校验已结束运行：status.state 应为 completed、failed 或 interrupted")
     if complete:
-        for name in ("metadata", "summary"):
+        for name in document_names:
+            if name in ("config", "status"):
+                continue
             if name not in documents:
                 errors.append(f"完整运行缺少 {name}.json")
     records = {}
@@ -398,6 +401,8 @@ def validate_run(path: Path) -> list[str]:
             check(metric["coverage_start_ns"] <= metric["coverage_end_ns"], "线程指标覆盖区间倒置")
             if metric["precise"]:
                 check(flags["scheduler_attribution"] and clock_valid, "不具备调度归因资格却输出精确线程指标")
+    if parsed is not None and not errors:
+        parsed.update(documents=documents, records=records, lifecycle=lifecycle)
     return errors
 
 
