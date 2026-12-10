@@ -1,6 +1,7 @@
-"""在 Linux 上编排 E1 的默认、无竞争运行。"""
+"""在 Linux 上编排默认策略的 Qt 实验。"""
 
 import argparse
+from contextlib import ExitStack
 import csv
 import json
 import os
@@ -61,8 +62,9 @@ def read_proc(pid, name):
     return Path(f"/proc/{pid}/{name}").read_text(encoding="utf-8").strip()
 
 
-class Demo:
-    def __init__(self, process, log, raw, base, schema):
+class Worker:
+    def __init__(self, name, process, log, raw, base, schema):
+        self.name = name
         self.process = process
         self.log = log
         self.raw = raw
@@ -77,37 +79,43 @@ class Demo:
         while b"\n" not in self.pending:
             remaining = deadline - time.monotonic()
             if remaining <= 0 or not self.selector.select(remaining):
-                raise RunError(f"等待 demo {event} 超时")
+                raise RunError(f"等待 {self.name} {event} 超时")
             data = os.read(self.process.stdout.fileno(), 8192)
             if not data:
-                raise RunError(f"demo 在 {event} 前关闭协议流")
+                raise RunError(f"{self.name} 在 {event} 前关闭协议流")
             self.raw.write(data)
             self.pending.extend(data)
             if len(self.pending) > 65536:
-                raise RunError("demo 协议消息过长")
+                raise RunError(f"{self.name} 协议消息过长")
         line, rest = self.pending.split(b"\n", 1)
         self.pending = rest
         message = json.loads(line, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
         validate(message, "lifecycle", self.schema)
         if any(message[key] != value for key, value in self.base.items()) or (
-            message["module"] != "demo" or message["pid"] != self.process.pid
+            message["module"] != self.name or message["pid"] != self.process.pid
         ):
-            raise RunError("demo 协议身份不匹配", 4)
+            raise RunError(f"{self.name} 协议身份不匹配", 4)
         if message["timestamp_ns"] < self.last_ns or message["timestamp_ns"] > monotonic_ns():
-            raise RunError("demo 生命周期时间戳倒退或超前")
+            raise RunError(f"{self.name} 生命周期时间戳倒退或超前")
         self.last_ns = message["timestamp_ns"]
         self.log.write(line + b"\n")
         self.log.flush()
         if message["event"] == "error":
-            raise RunError(f"demo 报错：{message['details']}")
+            raise RunError(f"{self.name} 报错：{message['details']}")
         if message["event"] != event:
-            raise RunError(f"demo 协议顺序错误：期望 {event}，收到 {message['event']}")
+            raise RunError(f"{self.name} 协议顺序错误：期望 {event}，收到 {message['event']}")
         return message
 
     def send(self, command, start=None):
         message = dict(self.base, command=command, start_at_ns=start)
         self.process.stdin.write(json.dumps(message).encode() + b"\n")
         self.process.stdin.flush()
+
+    def finish(self, timeout=15):
+        done = self.expect("done", time.monotonic() + timeout)
+        if self.process.wait(timeout=5) != 0:
+            raise RunError(f"{self.name} 退出码：{self.process.returncode}")
+        return done
 
     def close(self):
         self.selector.close()
@@ -119,9 +127,12 @@ def stop_process(process):
     if process.poll() is None:
         try:
             process.terminate()
-            process.wait(timeout=3)
+            process.wait(timeout=6)
         except subprocess.TimeoutExpired:
-            process.kill()
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
             process.wait()
 
 
@@ -166,38 +177,101 @@ def make_metadata(base, ready, cpus, pid):
         scheduler_trace={"path": None, "format": None}, threads=ready["threads"])
 
 
+def verify_demo_done(ready, done):
+    def identities(threads):
+        return {t["thread_key"]: {k: v for k, v in t.items() if k != "exited_ns"} for t in threads}
+    if len(ready["threads"]) != len(done["threads"]) or identities(ready["threads"]) != identities(done["threads"]):
+        raise RunError("demo 结束时报告的线程身份与就绪不符", 4)
+    if any(t["exited_ns"] is None for t in done["threads"]):
+        raise RunError("demo 未记录线程探针结束边界", 4)
+
+
+def module_loss(message, allow_unknown=False):
+    value = message["details"].get("lost_events")
+    if value is None and allow_unknown:
+        return None
+    if type(value) is not int or not 0 <= value <= MAX_NS:
+        raise RunError(f"{message['module']} 未报告有效的丢失数")
+    return value
+
+
+def verify_background(ready, done, config):
+    before, after = ready["details"], done["details"]
+    if after.get("reason") != "window_ended":
+        raise RunError("后台负载未完整运行到共同窗口结束")
+    m = config["measurement"]
+    sample = m["start_at_ns"] + m["warmup_ns"]
+    end = sample + m["duration_ns"]
+    if (after.get("start_at_ns"), after.get("sample_start_ns"), after.get("sample_end_ns")) != (
+            m["start_at_ns"], sample, end):
+        raise RunError("后台负载回报的采样窗口与配置不一致")
+    worker_ids = set(range(config["competition"]["workers"]))
+    expected_cpus = config["execution"]["cpus"]
+    identities = []
+    for report in (before, after):
+        workers = report.get("workers")
+        if not isinstance(workers, list) or len(workers) != len(worker_ids):
+            raise RunError("后台负载未回报全部 worker")
+        observed = {}
+        for entry in workers:
+            if not isinstance(entry, dict) or type(entry.get("worker_id")) is not int or (
+                type(entry.get("pid")) is not int or entry["pid"] <= 0 or entry.get("cpus") != expected_cpus
+            ):
+                raise RunError("后台 worker 的身份或亲和性回报无效", 4)
+            observed[entry["worker_id"]] = entry["pid"]
+        if observed.keys() != worker_ids or len(set(observed.values())) != len(observed):
+            raise RunError("后台 worker 编号或 PID 不一致", 4)
+        identities.append(observed)
+    if identities[0] != identities[1]:
+        raise RunError("后台 worker 在采样过程中身份改变", 4)
+
+
 def run(args, config, schema, cpus):
     folder = args.output_root.resolve() / config["run_id"]
-    folder.mkdir(parents=True, exist_ok=False)
+    folder.mkdir(parents=True, mode=0o700, exist_ok=False)
     (folder / "logs").mkdir()
     base = {key: config[key] for key in ("schema_version", "run_id")}
+    with_background = config["competition"]["workers"] > 0
     status = dict(base, state="created", reason=None, started_ns=None, ended_ns=None,
                   exit_codes=dict.fromkeys(("demo", "collector", "controller", "background")),
-                  lost_events={"app": None, "scheduler": 0, "control": 0, "background": 0}, issues=[])
+                  lost_events={"app": None, "scheduler": 0, "control": 0,
+                               "background": None if with_background else 0}, issues=[])
     write_json(folder / "config.json", config)
     write_json(folder / "status.json", status)
     write_json(folder / "summary.json", dict(base, data_origin="measurement", analysis_state="not_run",
                eligibility={"performance_comparison": False, "request_latency": False,
                             "scheduler_attribution": False, "reasons": ["analysis_not_run"]},
                metrics=None, thread_metrics=[]))
+    produced = {"app_events.csv"} | ({"background.csv"} if with_background else set())
     for name, spec in schema["x-csv-files"].items():
-        if name != "app_events.csv":
+        if name not in produced:
             with (folder / name).open("w", encoding="utf-8", newline="") as stream:
                 csv.writer(stream, lineterminator="\n").writerow(spec["columns"])
 
-    process = demo = None
+    processes, workers = {}, {}
     code = 0
-    try:
-        with (folder / "lifecycle.jsonl").open("wb") as log, \
-                (folder / "logs/demo.log").open("wb") as stderr, \
-                (folder / "logs/demo.stdout.log").open("wb") as raw:
-            process = subprocess.Popen([str(args.demo_bin), "--run-dir", str(folder)], stdin=subprocess.PIPE,
-                                       stdout=subprocess.PIPE, stderr=stderr,
+    with ExitStack() as resources:
+        def launch(name, argv):
+            stderr = resources.enter_context((folder / f"logs/{name}.log").open("wb"))
+            raw = resources.enter_context((folder / f"logs/{name}.stdout.log").open("wb"))
+            process = subprocess.Popen([*argv, "--run-dir", str(folder)], stdin=subprocess.PIPE,
+                                       stdout=subprocess.PIPE, stderr=stderr, start_new_session=True,
                                        preexec_fn=lambda: os.sched_setaffinity(0, cpus), bufsize=0)
-            demo = Demo(process, log, raw, base, schema)
+            processes[name] = process
+            worker = Worker(name, process, log, raw, base, schema)
+            workers[name] = worker
+            return worker
+
+        try:
+            log = resources.enter_context((folder / "lifecycle.jsonl").open("wb"))
+            demo = launch("demo", [args.demo_bin])
+            background = launch("background", args.background_command) if with_background else None
             ready = demo.expect("ready", time.monotonic() + 20)
-            check_threads(ready["threads"], process.pid, cpus)
-            metadata = make_metadata(base, ready, cpus, process.pid)
+            check_threads(ready["threads"], demo.process.pid, cpus)
+            bg_ready = background.expect("ready", time.monotonic() + 20) if background else None
+            metadata = make_metadata(base, ready, cpus, demo.process.pid)
+            if bg_ready:
+                metadata["provenance"]["component_versions"]["background"] = bg_ready.get("schema_version", VERSION)
             validate(metadata, "metadata", schema)
             write_json(folder / "metadata.json", metadata)
             start = monotonic_ns() + 500_000_000
@@ -209,56 +283,53 @@ def run(args, config, schema, cpus):
             write_json(folder / "config.json", config)
             status.update(state="running", started_ns=start)
             write_json(folder / "status.json", status)
-            demo.send("start", start)
+            for worker in workers.values():
+                worker.send("start", start)
             drained = demo.expect("drained", (start + window) / 1e9 + 10)
             if drained["timestamp_ns"] < start + window:
                 raise RunError("demo 在窗口结束前报告 drained")
             demo.send("stop")
-            done = demo.expect("done", time.monotonic() + 15)
-            if process.wait(timeout=5) != 0:
-                raise RunError(f"demo 退出码：{process.returncode}")
-            def identities(threads):
-                return {t["thread_key"]: {k: v for k, v in t.items() if k != "exited_ns"} for t in threads}
-            if len(ready["threads"]) != len(done["threads"]) or identities(ready["threads"]) != identities(done["threads"]):
-                raise RunError("demo 结束时报告的线程身份与就绪不符", 4)
-            if any(t["exited_ns"] is None for t in done["threads"]):
-                raise RunError("demo 未记录线程探针结束边界", 4)
-            lost = done["details"].get("lost_events")
-            if type(lost) is not int or not 0 <= lost <= MAX_NS:
-                raise RunError("demo 未报告有效的丢失数")
+            done = demo.finish()
+            verify_demo_done(ready, done)
             metadata["threads"] = done["threads"]
+            status["lost_events"]["app"] = module_loss(done)
+            if background:
+                bg_done = background.finish()
+                verify_background(bg_ready, bg_done, config)
+                status["lost_events"]["background"] = module_loss(bg_done)
             write_json(folder / "metadata.json", metadata)
-            status["lost_events"]["app"] = lost
             status.update(state="completed", ended_ns=monotonic_ns())
-            status["exit_codes"]["demo"] = 0
+            for name, process in processes.items():
+                status["exit_codes"][name] = process.returncode
             write_json(folder / "status.json", status)
             issues = validate_run(folder)
             if issues:
                 status["issues"].extend(dict.fromkeys(issues[:25]))
                 raise RunError("运行目录校验失败")
-    except (RunError, OSError, ValueError, subprocess.SubprocessError) as exc:
-        code = exc.code if isinstance(exc, RunError) else 5
-        state = "interrupted" if code in (130, 143) else "failed"
-        status.update(state=state, reason=str(exc))
-        print(f"{folder}：{exc}", file=sys.stderr)
-    finally:
-        if process is not None:
-            stop_process(process)
-            status["exit_codes"]["demo"] = process.returncode
-        if demo is not None:
-            demo.close()
-        status["ended_ns"] = max(monotonic_ns(), status["started_ns"] or 0)
-        write_json(folder / "status.json", status)
+        except (RunError, OSError, ValueError, subprocess.SubprocessError) as exc:
+            code = exc.code if isinstance(exc, RunError) else 5
+            state = "interrupted" if code in (130, 143) else "failed"
+            status.update(state=state, reason=str(exc))
+            print(f"{folder}：{exc}", file=sys.stderr)
+        finally:
+            for name, process in reversed(processes.items()):
+                stop_process(process)
+                status["exit_codes"][name] = process.returncode
+            for worker in workers.values():
+                worker.close()
+            status["ended_ns"] = max(monotonic_ns(), status["started_ns"] or 0)
+            write_json(folder / "status.json", status)
     print(folder)
     return code
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="frametune-runner", description="编排 Linux 上的默认无竞争 Qt 冒烟运行")
+    parser = argparse.ArgumentParser(prog="frametune-runner", description="编排 Linux 上的默认策略 Qt 实验")
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION} (contract {VERSION})")
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--demo-bin", type=Path, default=ROOT / "build/demo/frametune-demo")
+    parser.add_argument("--background-bin", type=Path, help="覆盖内置后台负载入口")
     args = parser.parse_args(argv)
     if sys.platform != "linux":
         print("runner 只支持 Linux 目标机", file=sys.stderr)
@@ -267,16 +338,22 @@ def main(argv=None):
         schema = _read_json(SCHEMA_PATH)
         config = _read_json(args.config)
         validate(config, "config", schema, 2)
-        if (config["strategy"]["kind"] != "default" or config["competition"]["workers"] != 0 or
+        if (config["strategy"]["kind"] != "default" or
                 config["capture"]["scheduler"] or config["data_origin"] != "measurement" or
                 config["measurement"]["start_at_ns"] is not None or
                 config["workload"]["profile"] not in ("light", "heavy") or
                 config["workload"]["scene_id"] != "waveform-v1"):
-            raise RunError("E1 仅支持 measurement、default、无竞争、禁用调度采集且起点为 null 的 waveform-v1 轻/重档", 2)
+            raise RunError("仅支持 measurement、default、禁用调度采集且起点为 null 的 waveform-v1 轻/重档", 2)
         config["run_id"] = f'{config["run_id"][:64]}-{uuid.uuid4().hex[:12]}'
         cpus = set(config["execution"]["cpus"])
         if not cpus <= os.sched_getaffinity(0):
             raise RunError("请求的 CPU 不在 runner 可用范围内", 3)
+        config["execution"]["cpus"] = sorted(cpus)
+        args.background_command = [sys.executable, ROOT / "bin/frametune-background"]
+        if args.background_bin is not None:
+            if not shutil.which(str(args.background_bin.resolve())):
+                raise RunError(f"找不到可执行后台负载：{args.background_bin}", 3)
+            args.background_command = [args.background_bin.resolve()]
         args.demo_bin = args.demo_bin.resolve()
         if shutil.which(str(args.demo_bin)) is None:
             raise RunError(f"找不到可执行 demo：{args.demo_bin}", 3)
