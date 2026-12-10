@@ -1,0 +1,47 @@
+{
+  "schema_version": "1.0.0",
+  "run_id": "k0-heavy",
+  "data_origin": "measurement",
+  "workload": {
+    "scene_id": "waveform-v1",
+    "profile": "heavy",
+    "seed": 42,
+    "samples_per_update": 4096,
+    "transforms_per_sample": 320,
+    "update_period_ns": 20000000,
+    "stage_budget_ns": 8000000
+  },
+  "measurement": {
+    "start_at_ns": null,
+    "warmup_ns": 2000000000,
+    "duration_ns": 20000000000
+  },
+  "strategy": {
+    "kind": "default",
+    "target_roles": [
+      "gui",
+      "render"
+    ],
+    "target_nice": null
+  },
+  "competition": {
+    "workers": 0,
+    "task_iterations": 1000
+  },
+  "execution": {
+    "cpus": [
+      0,
+      1,
+      2,
+      3
+    ]
+  },
+  "capture": {
+    "scheduler": false
+  },
+  "frozen": {
+    "workload": true,
+    "targets": false,
+    "protocol": false
+  }
+}
