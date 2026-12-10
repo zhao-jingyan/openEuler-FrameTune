@@ -2,7 +2,7 @@
 
 面向 openEuler 的 Qt 图形应用帧时延分析与 CPU 调优工具。
 
-**当前状态：已在 openEuler 24.03 LTS SP3 ARM64 客体校准 50 Hz 轻重档，并完成应用修订、后台负载和调度归因实测。当前验证追踪开销与竞争长尾，关口 A 尚未放行。** 本项目与 openEuler 官方不存在隶属关系。
+**当前状态：已在 openEuler 24.03 LTS SP3 ARM64 客体完成 18 轮 CPU 竞争对照。[关口 A 未通过](docs/k4-competition.md)：重档 GUI 阶段的长尾排队未在三个区组中重复增加。已交付测量工具与实验记录，暂停固定优先级和动态策略。** 本项目与 openEuler 官方不存在隶属关系。
 
 ## 要回答的问题
 
@@ -40,7 +40,7 @@ Qt 应用：场景修订、帧阶段、工作时长、目标线程
 | --- | --- | --- |
 | demo | 可重放的 Qt 场景及轻重负载 | [轻重档已校准](docs/k0-calibration.md)，[提交修订已验证](docs/k1-revisions.md) |
 | collector | 调度轨迹采集与导出 | [已接入实机调度采集](docs/r1-capture.md) |
-| controller | 固定与动态策略、超时撤销和状态恢复 | [固定接口已在独立线程验证](controller/README.md)，Qt 实验等待关口 A |
+| controller | 固定与动态策略、超时撤销和状态恢复 | [固定接口已在独立线程验证](controller/README.md)，Qt 固定策略未进入实验 |
 | runner | 实验编排、运行目录和元数据 | 支持默认策略、[后台竞争](docs/r2-background.md)和调度采集 |
 | analyze | 应用统计、后台吞吐与逐线程调度时间线 | [已用实机验证时钟与调度归因](docs/k2-clock.md) |
 
