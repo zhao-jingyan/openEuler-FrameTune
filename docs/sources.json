@@ -1,0 +1,163 @@
+{
+  "note": "原始调研抓取内容的来源与校验值；原始网页和第三方源码快照未收录在本仓库。固定提交是研究样本，不代表最新发布版本。",
+  "sources": [
+    {
+      "repo": "openeuler-mirror/kernel",
+      "revision": "c94b22a989b44b8bc8139a597df0ff8b79fcc5d2",
+      "path": "arch/x86/configs/openeuler_defconfig",
+      "url": "https://raw.githubusercontent.com/openeuler-mirror/kernel/c94b22a989b44b8bc8139a597df0ff8b79fcc5d2/arch/x86/configs/openeuler_defconfig",
+      "snapshot_sha256": "d370b3e61599233e721eb0f5a5add9736723d668b8ccb29b922f8ea683b64e66",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openeuler-mirror/kernel",
+      "revision": "c94b22a989b44b8bc8139a597df0ff8b79fcc5d2",
+      "path": "arch/arm64/configs/openeuler_defconfig",
+      "url": "https://raw.githubusercontent.com/openeuler-mirror/kernel/c94b22a989b44b8bc8139a597df0ff8b79fcc5d2/arch/arm64/configs/openeuler_defconfig",
+      "snapshot_sha256": "a947d6d6c5b788cd38a50b8a5981e02c8772bdcc1c3e208e0b3c7fbcbb47813a",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openeuler-mirror/ft_engine",
+      "revision": "5727ca4fde622254f6272320fe23ea124d4dcc08",
+      "path": "display_server/rosen/modules/render_service/core/pipeline/rs_qos_thread.cpp",
+      "url": "https://raw.githubusercontent.com/openeuler-mirror/ft_engine/5727ca4fde622254f6272320fe23ea124d4dcc08/display_server/rosen/modules/render_service/core/pipeline/rs_qos_thread.cpp",
+      "snapshot_sha256": "b8e9da7d29254d821321b4fffb403686f02c7dc76acf0bcdc6b8e6257752f4fd",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openeuler-mirror/ft_engine",
+      "revision": "5727ca4fde622254f6272320fe23ea124d4dcc08",
+      "path": "window_manager/wmserver/src/zidl/ressched_report.cpp",
+      "url": "https://raw.githubusercontent.com/openeuler-mirror/ft_engine/5727ca4fde622254f6272320fe23ea124d4dcc08/window_manager/wmserver/src/zidl/ressched_report.cpp",
+      "snapshot_sha256": "8da20465a19d6765754d5cf4b14b6a48437b6cf8ba417a3834a8e4a9593f9c3e",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openeuler-mirror/oeAware-manager",
+      "revision": "b8cc46de9aa06ea36c24ac96434289c1e84cea65",
+      "path": "include/oeaware/interface.h",
+      "url": "https://raw.githubusercontent.com/openeuler-mirror/oeAware-manager/b8cc46de9aa06ea36c24ac96434289c1e84cea65/include/oeaware/interface.h",
+      "snapshot_sha256": "ca6d87c19ae981ae5f754ddf13838e42c5bad6fc49905ec197684dd63032e5d1",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openeuler-mirror/oeAware-manager",
+      "revision": "b8cc46de9aa06ea36c24ac96434289c1e84cea65",
+      "path": "src/plugin_mgr/instance_run_handler.cpp",
+      "url": "https://raw.githubusercontent.com/openeuler-mirror/oeAware-manager/b8cc46de9aa06ea36c24ac96434289c1e84cea65/src/plugin_mgr/instance_run_handler.cpp",
+      "snapshot_sha256": "7f308e0cf395cd23874c85dcc933b3bae35b4286cfeec2b869d506737de8a8b8",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openeuler-mirror/oeAware-manager",
+      "revision": "b8cc46de9aa06ea36c24ac96434289c1e84cea65",
+      "path": "src/plugin/tune/system/realtime/realtime_tune.cpp",
+      "url": "https://raw.githubusercontent.com/openeuler-mirror/oeAware-manager/b8cc46de9aa06ea36c24ac96434289c1e84cea65/src/plugin/tune/system/realtime/realtime_tune.cpp",
+      "snapshot_sha256": "c5dedeb0ee48fbca3d2ef5ec684908038988b201d74e38fcee21fb45f01d23b0",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openeuler-mirror/oeAware-manager",
+      "revision": "b8cc46de9aa06ea36c24ac96434289c1e84cea65",
+      "path": "src/plugin/scenario/thread_aware/thread_aware.cpp",
+      "url": "https://raw.githubusercontent.com/openeuler-mirror/oeAware-manager/b8cc46de9aa06ea36c24ac96434289c1e84cea65/src/plugin/scenario/thread_aware/thread_aware.cpp",
+      "snapshot_sha256": "4766190c1ccde97104fe695d67cb50a47793721be150a24b848db218a2c72090",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openharmony/frame_aware_sched",
+      "revision": "30a8af7c06770211690c1f44a522a530279cc542",
+      "path": "README_zh.md",
+      "url": "https://raw.githubusercontent.com/openharmony/frame_aware_sched/30a8af7c06770211690c1f44a522a530279cc542/README_zh.md",
+      "snapshot_sha256": "1230be7779a422924c28b247a91fb282a362642228e0c81ac7546c28b3ff10e0",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openharmony/frame_aware_sched",
+      "revision": "30a8af7c06770211690c1f44a522a530279cc542",
+      "path": "interfaces/innerkits/frameintf/rtg_interface.cpp",
+      "url": "https://raw.githubusercontent.com/openharmony/frame_aware_sched/30a8af7c06770211690c1f44a522a530279cc542/interfaces/innerkits/frameintf/rtg_interface.cpp",
+      "snapshot_sha256": "2449fa04c33af82e86e251d86c47d02e905ae10cc0a55c011ea1df8d5220faa4",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openharmony/frame_aware_sched",
+      "revision": "30a8af7c06770211690c1f44a522a530279cc542",
+      "path": "interfaces/innerkits/frameintf/frame_msg_intf.h",
+      "url": "https://raw.githubusercontent.com/openharmony/frame_aware_sched/30a8af7c06770211690c1f44a522a530279cc542/interfaces/innerkits/frameintf/frame_msg_intf.h",
+      "snapshot_sha256": "cca1ad4f2febe7726a328dd21af71177bfeb240b0e4a230117f4fd697846a0b0",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openharmony/frame_aware_sched",
+      "revision": "30a8af7c06770211690c1f44a522a530279cc542",
+      "path": "interfaces/innerkits/frameintf/frame_ui_intf.h",
+      "url": "https://raw.githubusercontent.com/openharmony/frame_aware_sched/30a8af7c06770211690c1f44a522a530279cc542/interfaces/innerkits/frameintf/frame_ui_intf.h",
+      "snapshot_sha256": "a30b6f6e1bdece1659e735f7e6ea9b25a44593a4e6618a063b908a4a3fcf1569",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "repo": "openharmony/frame_aware_sched",
+      "revision": "30a8af7c06770211690c1f44a522a530279cc542",
+      "path": "bundle.json",
+      "url": "https://raw.githubusercontent.com/openharmony/frame_aware_sched/30a8af7c06770211690c1f44a522a530279cc542/bundle.json",
+      "snapshot_sha256": "ab88de49b71d5191fc715b95da1812f66f3b960d5f33bff58a044277d7f0e024",
+      "retrieved": "2026-12-10"
+    },
+    {
+      "name": "linux-uclamp",
+      "url": "https://docs.kernel.org/scheduler/sched-util-clamp.html",
+      "retrieved": "2026-12-10",
+      "snapshot_sha256": "c02340cbf5561f873a970864f6c6fe4acf61a289f7c335e53302433ed42b3149"
+    },
+    {
+      "name": "linux-cgroup-v2",
+      "url": "https://docs.kernel.org/admin-guide/cgroup-v2.html",
+      "retrieved": "2026-12-10",
+      "snapshot_sha256": "3ebf8683f1364030a1223c5d53ab1efa99d70000762e1f4bf43f5357d15b62ec"
+    },
+    {
+      "name": "linux-setpriority",
+      "url": "https://man7.org/linux/man-pages/man2/setpriority.2.html",
+      "retrieved": "2026-12-10",
+      "snapshot_sha256": "8c5ba1df75a8560bdff6e2bfe8c77184fa759f0c95a3d789cb087e567d4297e5"
+    },
+    {
+      "name": "qt-qquickwindow",
+      "url": "https://doc.qt.io/qt-6/qquickwindow.html",
+      "retrieved": "2026-12-10",
+      "snapshot_sha256": "271ca078a2524eafb7f0b9b1405502a0936c741038f1e5c66e1a931924b3fe32"
+    },
+    {
+      "name": "qt-scenegraph",
+      "url": "https://doc.qt.io/qt-6/qtquick-visualcanvas-scenegraph.html",
+      "retrieved": "2026-12-10",
+      "snapshot_sha256": "c0a6f6ed0ba4defa21a8fe345e28b343f2d12195c42cb4b33a2213c29df3fe12"
+    },
+    {
+      "name": "android-hints",
+      "url": "https://source.android.com/docs/core/perf/performance-hint-api",
+      "retrieved": "2026-12-10",
+      "snapshot_sha256": "de9b99d0f5d48bb45e94177be76b6f00962f74760de8f45cc95cddbc9f883304"
+    },
+    {
+      "name": "gamemode",
+      "url": "https://raw.githubusercontent.com/FeralInteractive/gamemode/master/README.md",
+      "retrieved": "2026-12-10",
+      "snapshot_sha256": "e45ea9a6c46221db01321aeeaf38d66beb711b1acd0f08a06cd5951790afea26"
+    },
+    {
+      "name": "wayland-presentation",
+      "url": "https://raw.githubusercontent.com/wayland-mirror/wayland-protocols/main/stable/presentation-time/presentation-time.xml",
+      "retrieved": "2026-12-10",
+      "snapshot_sha256": "0a9e4ee351aada90af9d165a540b86ad9d85f740ce87cf8c26490dd1ae701b5f"
+    },
+    {
+      "name": "linux-sched-ext",
+      "url": "https://docs.kernel.org/scheduler/sched-ext.html",
+      "retrieved": "2026-12-10",
+      "snapshot_sha256": "9280c2db379634c609bdda2c00a51306d46a9d1ed5069d24294fd7e2d3b9540d"
+    }
+  ]
+}

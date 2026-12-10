@@ -1,0 +1,24 @@
+# 操作系统与编辑器本地文件
+.DS_Store
+*.swp
+*.swo
+.idea/
+.vscode/
+
+# 构建与语言缓存
+/build/
+/cmake-build-*/
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+
+# 本地配置与凭据
+.env
+.env.*
+!.env.example
+
+# 每轮原始轨迹和自动生成的实验结果
+/runs/
+/results/
+*.trace.dat
