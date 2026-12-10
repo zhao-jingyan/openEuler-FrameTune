@@ -226,7 +226,7 @@ def main(argv=None):
     parser.add_argument("--runner", type=Path, default=ROOT / "bin/frametune-runner", help="runner Python 入口")
     parser.add_argument("--demo-bin", type=Path, help="传给 runner 的 demo 程序")
     parser.add_argument("--lock-file", type=Path, default=GUEST_LOCK, help="采样机的独占锁")
-    parser.add_argument("--k3-passed", type=Path, metavar="EVIDENCE", help="操作者给出的 K3 通过结论文件；实跑 K4 必填")
+    parser.add_argument("--k3-passed", type=Path, metavar="EVIDENCE", help="analyze.p1 生成的 K3 通过报告；实跑 K4 必填")
     args = parser.parse_args(argv)
     batch = args.output_root.resolve()
     evidence = None
@@ -236,8 +236,9 @@ def main(argv=None):
                 raise ValueError("K4 实跑要求操作者用 --k3-passed 指定已通过 K3 的结论文件")
             path = args.k3_passed.resolve()
             content = path.read_bytes()
-            if not content.strip():
-                raise ValueError("K3 结论文件为空")
+            report = json.loads(content)
+            if not isinstance(report, dict) or report.get("phase") != "k3" or report.get("passed") is not True:
+                raise ValueError("K3 结论未通过，不能启动 K4")
             evidence = {"path": str(path), "sha256": hashlib.sha256(content).hexdigest()}
         plan, configs = build_plan(args.phase)
         if args.resume and not (batch / "plan.json").is_file():

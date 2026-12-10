@@ -70,6 +70,28 @@ def prepare(run, entry, phase):
         temp.replace(output)
 
 
+def groups(run, workers):
+    environment = _read_json(run / "metadata.json")["environment"]
+    observed = {"app": {k: environment[k] for k in ("effective_cpus", "cgroup", "autogroup")}, "background": {}}
+    if not workers:
+        return observed
+    for line in (run / "lifecycle.jsonl").read_text(encoding="utf-8").splitlines():
+        row = json.loads(line)
+        if row["module"] != "background" or row["event"] not in ("ready", "done"):
+            continue
+        entries = row["details"]["workers"]
+        if len(entries) != workers:
+            raise ValueError(f"{run.name} 的后台组调度信息不全")
+        observed["background"][row["event"]] = [
+            {k: worker[k] for k in ("worker_id", "pid", "cpus", "cgroup", "autogroup")} for worker in entries]
+    before, after = (observed["background"].get(key) for key in ("ready", "done"))
+    if before is None or after is None or before != after:
+        raise ValueError(f"{run.name} 缺后台组调度证据，或 worker 的组信息发生变化")
+    if any(worker["cpus"] != environment["effective_cpus"] or not worker["cgroup"] for worker in before):
+        raise ValueError(f"{run.name} 的后台 CPU 或 cgroup 未正确记录")
+    return observed
+
+
 def measurements(run, entry, phase):
     status = _read_json(run / "status.json")
     summary = _read_json(run / "summary.json")
@@ -114,7 +136,7 @@ def report(batch, *, run_analysis=False):
     completed = [row for row in rows if row["state"] == "completed"]
     if len(completed) != len(saved["order"]):
         raise ValueError(f"{phase} 完成 {len(completed)}/{len(saved['order'])} 轮")
-    profiles, by_run = {}, {}
+    profiles, by_run, group_facts = {}, {}, {}
     for row, entry in zip(completed, expected["order"]):
         if any(row[key] != value for key, value in entry.items()) or Path(row["run_id"]).name != row["run_id"]:
             raise ValueError("运行索引与预设顺序不符")
@@ -130,9 +152,11 @@ def report(batch, *, run_analysis=False):
         metrics = measurements(run, entry, phase)
         profiles[entry["profile"], entry["block"], entry["scheduler"] if phase == "k3" else entry["workers"]] = metrics
         by_run[row["run_id"]] = metrics
+        if phase == "k4":
+            group_facts[row["run_id"]] = groups(run, entry["workers"])
     comparison = (compare_k3 if phase == "k3" else compare_k4)(profiles)
     passed = (all if phase == "k3" else any)(row["passed"] for row in comparison)
-    return dict(phase=phase, passed=passed, comparison=comparison, runs=by_run)
+    return dict(phase=phase, passed=passed, comparison=comparison, runs=by_run, scheduling=group_facts)
 
 
 def main(argv=None):

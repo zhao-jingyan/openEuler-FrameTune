@@ -132,8 +132,10 @@ class P1Test(unittest.TestCase):
         blocked = self.run_plan("k4")
         self.assertEqual(blocked.returncode, 2)
         self.assertFalse((self.batch / "runs.jsonl").exists())
-        report = self.work / "k3-result.md"
-        report.write_text("操作者验收：K3 已通过\n")
+        report = self.work / "k3-result.json"
+        report.write_text(json.dumps({"phase": "k3", "passed": False}))
+        self.assertEqual(self.run_plan("k4", "--k3-passed", str(report)).returncode, 2)
+        report.write_text(json.dumps({"phase": "k3", "passed": True}))
         result = self.run_plan("k4", "--k3-passed", str(report))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.journal()), 36)
