@@ -2,7 +2,7 @@
 
 面向 openEuler 的 Qt 图形应用帧时延分析与 CPU 调优工具。
 
-**当前状态：已完成初步源码调研、实验设计与 S0 共享接口；业务模块尚未实现，也没有实测性能收益。** 本项目与 openEuler 官方不存在隶属关系。
+**当前状态：已完成 S0 共享契约和 E1 目标机冒烟。轻重两档已在 openEuler 24.03 LTS SP3 的本地图形会话运行，性能实验还未开始。** 本项目与 openEuler 官方不存在隶属关系。
 
 ## 要回答的问题
 
@@ -38,22 +38,24 @@ Qt 应用：场景修订、帧阶段、工作时长、目标线程
 
 | 模块 | 用途 | 状态 |
 | --- | --- | --- |
-| demo | 可重放的 Qt 场景及轻重负载 | 待开发 |
-| collector | 应用事件与调度轨迹采集、关联 | 待开发 |
+| demo | 可重放的 Qt 场景及轻重负载 | 已完成轻重候选档和应用探针 |
+| collector | 调度轨迹采集与导出 | 待开发 |
 | controller | 固定与动态策略、超时撤销和状态恢复 | 待开发 |
-| runner | 后台负载和批量对照实验 | 待开发 |
+| runner | 实验编排、运行目录和元数据 | 已支持默认策略、无竞争冒烟 |
 | analyze | 统计指标、归因时间线和对照图 | 待开发 |
 
-目前仅提供共享契约与校验入口，业务模块目录在开始实现时创建。后续模块统一遵守 [S0 接口契约](docs/interface-contract.md)。
+模块统一遵守 [S0 接口契约](docs/interface-contract.md)。在 Linux 图形会话内，按[目标环境说明](docs/environment-setup.md)安装依赖后，运行：
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
-.venv/bin/python tools/validate_run.py fixtures/s0/valid-run
-.venv/bin/python -m unittest discover -s tests -v
+cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build build
+run_dir=$(.venv/bin/python -m runner --config configs/e1-light.json --output-root runs)
+.venv/bin/python tools/validate_run.py "$run_dir"
 ```
 
-`fixtures/s0/valid-run` 是合成联调样例；校验通过只说明格式与关联约束符合契约，不代表真实环境兼容、实验关口通过或性能收益成立。
+可换用 `configs/e1-heavy.json` 跑重档。样例配置使用 CPU 0–3；其他设备请将 `execution.cpus` 改为当前进程允许使用的 CPU。实测结果与当前限制见 [E1 冒烟记录](docs/e1-smoke.md)。`fixtures/s0/valid-run` 是合成样例，可单独用于校验器联调。
 
 ## 实验顺序
 

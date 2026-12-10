@@ -1,6 +1,6 @@
 # S0：共享数据与模块接口 v1
 
-状态：S0 的联调契约，版本 `1.0.0`。实现入口是 [JSON Schema](../schemas/contract-v1.schema.json) 与 [校验器](../tools/validate_run.py)。本文件定义后续模块的边界，不表示 demo、采集器、控制器或分析器已经实现，也不表示任何实验关口通过。
+状态：S0 的联调契约，版本 `1.0.0`。实现入口是 [JSON Schema](../schemas/contract-v1.schema.json) 与 [校验器](../tools/validate_run.py)。模块的实现进度见[执行 DAG](execution-dag.md)。接口校验不等于实验关口通过。
 
 ## 编码与兼容
 
@@ -103,7 +103,7 @@ schema 中指标带有 `x-unit`。分析约定：阶段 p95/p99 使用入口落�
 
 ## 模块 CLI 与就绪协议
 
-下表是**待实现命令契约**，当前只有 validate_run.py 可运行。各模块可使用 C++ 或 Python，最终提供同名入口；公共 --help/--version 必须可用，--version 输出组件版本与契约版本。
+下表定义命令契约。当前 demo 与 runner 支持 E1 默认策略、无竞争且关闭调度采集的组合，运行后仅做契约检查，summary 保持 `not_run`。各模块提供同名入口；公共 --help/--version 必须可用，--version 输出组件版本与契约版本。
 
 | 模块 | 入口与参数 |
 | --- | --- |
