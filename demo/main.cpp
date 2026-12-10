@@ -1,0 +1,550 @@
+#include <QDir>
+#include <QFile>
+#include <QGuiApplication>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QJsonArray>
+#include <QPainter>
+#include <QPolygonF>
+#include <QQuickPaintedItem>
+#include <QQuickWindow>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QSGRendererInterface>
+#include <QSocketNotifier>
+#include <QTimer>
+
+#include <algorithm>
+#include <atomic>
+#include <cerrno>
+#include <csignal>
+#include <cstdio>
+#include <fstream>
+#include <functional>
+#include <limits>
+#include <memory>
+#include <sstream>
+#include <stdexcept>
+#include <thread>
+#include <vector>
+
+#include <fcntl.h>
+#include <sys/resource.h>
+#include <sys/syscall.h>
+#include <time.h>
+#include <unistd.h>
+
+namespace {
+constexpr auto version = "1.0.0";
+constexpr qint64 nsPerMs = 1'000'000;
+constexpr qint64 maxSlots = 120'000;
+volatile std::sig_atomic_t stopSignal = 0;
+
+qint64 nowNs()
+{
+    timespec time{};
+    if (clock_gettime(CLOCK_MONOTONIC, &time) != 0)
+        std::terminate();
+    return time.tv_sec * qint64{1'000'000'000} + time.tv_nsec;
+}
+
+qint64 currentTid() { return syscall(SYS_gettid); }
+
+QJsonObject readConfig(const QDir &directory)
+{
+    QFile file(directory.filePath("config.json"));
+    if (!file.open(QIODevice::ReadOnly))
+        throw std::runtime_error("无法读取 config.json");
+    QJsonParseError error;
+    const auto doc = QJsonDocument::fromJson(file.readAll(), &error);
+    if (!doc.isObject() || error.error != QJsonParseError::NoError)
+        throw std::runtime_error("config.json 必须是 JSON 对象");
+    return doc.object();
+}
+
+enum Kind {
+    ThreadStart, ThreadEnd, Request, Skipped, StageBegin, StageEnd,
+    FrameBegin, Consume, RenderBegin, RenderEnd, Submit, Loss
+};
+constexpr const char *eventNames[]{
+    "THREAD_START", "THREAD_END", "UPDATE_REQUEST", "UPDATE_SKIPPED", "STAGE_BEGIN", "STAGE_END",
+    "FRAME_BEGIN", "SYNC_CONSUME", "RENDER_BEGIN", "RENDER_END", "FRAME_SUBMIT", "LOSS"
+};
+
+struct Event {
+    qint64 time;
+    Kind kind;
+    qint64 update = 0, revision = 0, frame = 0, stage = 0, planned = 0, dropped = 0;
+};
+
+struct Lane {
+    const char *key;
+    qint64 tid = 0, ticks = 0, registered = 0, exited = 0;
+    int nice = 0;
+    std::vector<Event> events{};
+    qint64 dropped = 0;
+
+    void record(Event event)
+    {
+        if (events.size() < events.capacity())
+            events.push_back(event);
+        else
+            ++dropped;
+    }
+
+    void begin()
+    {
+        tid = currentTid();
+        std::ifstream file("/proc/self/task/" + std::to_string(tid) + "/stat");
+        std::string line, field;
+        std::getline(file, line);
+        const auto end = line.rfind(')');
+        if (end == std::string::npos)
+            throw std::runtime_error("无法读取线程 stat");
+        std::istringstream fields(line.substr(end + 1));
+        for (int number = 3; number <= 22; ++number)
+            if (!(fields >> field))
+                throw std::runtime_error("线程 stat 缺少 starttime");
+        ticks = std::stoll(field);
+        errno = 0;
+        nice = getpriority(PRIO_PROCESS, static_cast<id_t>(tid));
+        if (errno != 0)
+            throw std::runtime_error("无法读取线程 nice");
+        registered = nowNs();
+        record({registered, ThreadStart});
+    }
+
+    void end()
+    {
+        exited = nowNs();
+        record({exited, ThreadEnd});
+    }
+
+    QJsonObject identity(const QJsonArray &roles) const
+    {
+        return {{"thread_key", key}, {"pid", getpid()}, {"tid", tid}, {"starttime_ticks", ticks},
+                {"roles", roles}, {"original_nice", nice}, {"registered_ns", registered},
+                {"exited_ns", exited ? QJsonValue(exited) : QJsonValue(QJsonValue::Null)}};
+    }
+};
+
+class Waveform : public QQuickPaintedItem {
+public:
+    explicit Waveform(QQuickItem *parent) : QQuickPaintedItem(parent)
+    {
+        setFillColor(QColor("#101928"));
+    }
+
+    std::function<void(qint64)> consumed;
+
+    void prepare(qsizetype count) { points.resize(count); }
+
+    void compute(quint64 seed, qint64 id, qint64 revision, int transforms)
+    {
+        // 每个点执行相同轮数；槽位决定输入，跳过前序槽位不会改变结果。
+        const auto width = this->width();
+        const auto height = this->height();
+        quint32 state = quint32(seed) ^ quint32(seed >> 32) ^ (quint32(id) * 0x9e3779b9U);
+        for (qsizetype i = 0; i < points.size(); ++i) {
+            for (int j = 0; j < transforms; ++j) {
+                state ^= state << 13;
+                state ^= state >> 17;
+                state ^= state << 5;
+                state += 0x9e3779b9U;
+            }
+            points[i] = {width * i / std::max<qsizetype>(points.size() - 1, 1),
+                         height * (0.2 + 0.6 * (state & 0xffffU) / 65535.0)};
+        }
+        stagedRevision = revision;
+    }
+
+    void paint(QPainter *painter) override
+    {
+        // Qt 在场景同步期间调用 paint，GUI 线程不会同时修改数据。
+        painter->setPen(QPen(QColor("#60d8c8"), 1));
+        if (!points.isEmpty())
+            painter->drawPolyline(points);
+        if (consumed)
+            consumed(stagedRevision);
+    }
+
+private:
+    QPolygonF points;
+    qint64 stagedRevision = 0;
+};
+
+QString graphicsName(QSGRendererInterface::GraphicsApi api)
+{
+    switch (api) {
+    case QSGRendererInterface::Software: return "software";
+    case QSGRendererInterface::OpenGL: return "opengl";
+    case QSGRendererInterface::Vulkan: return "vulkan";
+    case QSGRendererInterface::Null: return "null";
+    default: return "unknown";
+    }
+}
+
+class Run : public QObject {
+public:
+    explicit Run(const QString &runDirectory) : directory(runDirectory)
+    {
+        const auto config = readConfig(directory);
+        runId = config.value("run_id").toString();
+        const auto workload = config.value("workload").toObject();
+        const auto measurement = config.value("measurement").toObject();
+        const auto profile = workload.value("profile").toString();
+        if (config.value("schema_version").toString() != version ||
+            !QRegularExpression("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$").match(runId).hasMatch() ||
+            workload.value("scene_id").toString() != "waveform-v1" ||
+            (profile != "light" && profile != "heavy") || !measurement.value("start_at_ns").isNull())
+            throw std::runtime_error("demo 需要 waveform-v1、light/heavy 和等待握手的 v1 配置");
+        const auto samples = workload.value("samples_per_update").toInteger(-1);
+        const auto rounds = workload.value("transforms_per_sample").toInteger(-1);
+        const auto inputSeed = workload.value("seed").toInteger(-1);
+        const auto warmup = measurement.value("warmup_ns").toInteger(-1);
+        const auto duration = measurement.value("duration_ns").toInteger(-1);
+        period = workload.value("update_period_ns").toInteger(-1);
+        if (samples < 2 || samples > 16384 || rounds < 1 || rounds > 1024 || inputSeed < 0 ||
+            period < 1 || warmup < 0 || duration < 1 || warmup > maxRunNs || duration > maxRunNs - warmup)
+            throw std::runtime_error("demo 工作量或窗口超出实现范围");
+        span = warmup + duration;
+        slotCount = 1 + (span - 1) / period;
+        if (slotCount > maxSlots)
+            throw std::runtime_error("demo 更新槽位超过 120000");
+        seed = inputSeed;
+        transforms = int(rounds);
+
+        gui.events.reserve(size_t(slotCount) * 3 + 4096);
+        render.events.reserve(size_t(slotCount) * 5 + 4096);
+        // 基本循环的两个角色使用同一个缓冲区和线程身份。
+        gui.events.reserve(gui.events.capacity() + render.events.capacity());
+        gui.begin();
+
+        window = std::make_unique<QQuickWindow>();
+        window->setTitle("FrameTune · waveform-v1");
+        window->resize(960, 540);
+        window->setPersistentGraphics(true);
+        window->setPersistentSceneGraph(true);
+        item = new Waveform(window->contentItem());
+        item->setSize(QSizeF(window->width(), window->height()));
+        connect(window.get(), &QQuickWindow::widthChanged, this, [this] { item->setWidth(window->width()); });
+        connect(window.get(), &QQuickWindow::heightChanged, this, [this] { item->setHeight(window->height()); });
+        item->prepare(samples);
+        item->compute(seed, 0, 0, 1);
+        item->consumed = [this](qint64 revision) {
+            paintedRevision = revision;
+            if (frame && revision)
+                renderLane().record({nowNs(), Consume, 0, revision, frame});
+        };
+        connect(window.get(), &QQuickWindow::beforeFrameBegin, this, [this] {
+            frame = recording.load(std::memory_order_acquire) ? ++frameCount : 0;
+            frameEnded = false;
+            if (frame)
+                renderLane().record({nowNs(), FrameBegin, 0, 0, frame});
+        }, Qt::DirectConnection);
+        connect(window.get(), &QQuickWindow::beforeRendering, this, [this] {
+            if (frame)
+                renderLane().record({nowNs(), RenderBegin, 0, 0, frame});
+        }, Qt::DirectConnection);
+        connect(window.get(), &QQuickWindow::afterRendering, this, [this] {
+            if (frame)
+                renderLane().record({nowNs(), RenderEnd, 0, 0, frame});
+        }, Qt::DirectConnection);
+        connect(window.get(), &QQuickWindow::frameSwapped, this,
+                [this, source = window.get()] { onSwap(*source); }, Qt::DirectConnection);
+        connect(window.get(), &QQuickWindow::sceneGraphInvalidated, this, [this] {
+            if (closing.load(std::memory_order_acquire) && render.tid && currentTid() == render.tid && !render.exited)
+                render.end();
+        }, Qt::DirectConnection);
+        connect(window.get(), &QQuickWindow::sceneGraphError, this, [this](auto, const QString &message) {
+            fail(message, 3);
+        }, Qt::QueuedConnection);
+        connect(window.get(), &QQuickWindow::visibilityChanged, this, [this](auto visibility) {
+            if (visibility == QWindow::Hidden && !finished && !drained)
+                fail("运行期间窗口隐藏", 3);
+        }, Qt::QueuedConnection);
+
+        timer.setSingleShot(true);
+        timer.setTimerType(Qt::PreciseTimer);
+        connect(&timer, &QTimer::timeout, this, [this] { tick(); });
+        watchdog.setInterval(50);
+        connect(&watchdog, &QTimer::timeout, this, [this] {
+            if (stopSignal)
+                fail(QString("收到信号 %1").arg(stopSignal), 128 + stopSignal);
+        });
+        watchdog.start();
+        if (fcntl(STDIN_FILENO, F_SETFL, O_NONBLOCK) < 0)
+            throw std::runtime_error("无法初始化 stdin");
+        stdinNotifier = std::make_unique<QSocketNotifier>(STDIN_FILENO, QSocketNotifier::Read);
+        connect(stdinNotifier.get(), &QSocketNotifier::activated, this, [this] { readStdin(); });
+        QTimer::singleShot(15000, this, [this] { if (!ready) fail("首帧初始化超时", 3); });
+        window->show();
+    }
+
+    ~Run() override
+    {
+        closing.store(true, std::memory_order_release);
+        window.reset();
+        if (exporter.joinable())
+            exporter.join();
+    }
+
+private:
+    static constexpr qint64 maxRunNs = 600'000'000'000;
+    QDir directory;
+    QString runId, backend;
+    Lane gui{"gui-1"}, render{"render-1"};
+    QTimer timer, watchdog;
+    std::unique_ptr<QSocketNotifier> stdinNotifier;
+    std::unique_ptr<QQuickWindow> window;
+    Waveform *item = nullptr;
+    QByteArray commands;
+    std::thread exporter;
+    std::atomic<bool> recording{false}, closing{false};
+    bool swapInitialized = false, frameEnded = false;
+    bool ready = false, drained = false, finished = false;
+    qint64 period = 0, span = 0, slotCount = 0, start = 0, nextSlot = 1, revision = 0;
+    qint64 frameCount = 0, frame = 0, paintedRevision = 0;
+    quint64 seed = 0;
+    int transforms = 0;
+
+    Lane &renderLane() { return render.tid ? render : gui; }
+
+    QJsonArray identities() const
+    {
+        if (render.tid)
+            return {gui.identity({"gui"}), render.identity({"render"})};
+        return {gui.identity({"gui", "render"})};
+    }
+
+    void lifecycle(const QString &event, const QJsonObject &details = {}, const QJsonArray &threads = {})
+    {
+        const QJsonObject message{{"schema_version", version}, {"run_id", runId}, {"module", "demo"},
+                                  {"event", event}, {"timestamp_ns", nowNs()}, {"pid", getpid()},
+                                  {"details", details}, {"threads", threads}};
+        const auto bytes = QJsonDocument(message).toJson(QJsonDocument::Compact) + '\n';
+        std::fwrite(bytes.constData(), 1, size_t(bytes.size()), stdout);
+        std::fflush(stdout);
+    }
+
+    void onSwap(QQuickWindow &source)
+    {
+        if (!swapInitialized) {
+            swapInitialized = true;
+            try {
+                if (currentTid() != gui.tid)
+                    render.begin();
+                const auto actualBackend = graphicsName(source.rendererInterface()->graphicsApi());
+                QMetaObject::invokeMethod(this, [this, actualBackend] {
+                    if (finished)
+                        return;
+                    if (actualBackend == "unknown" || actualBackend == "null") {
+                        fail("没有可用的 Qt Quick 图形后端", 3);
+                        return;
+                    }
+                    backend = actualBackend;
+                    ready = true;
+                    lifecycle("ready", {{"version", version}, {"qt_version", qVersion()},
+                        {"graphics_backend", backend}, {"render_loop", render.tid ? "threaded" : "basic"},
+                        {"platform", QGuiApplication::platformName()}}, identities());
+                }, Qt::QueuedConnection);
+            } catch (const std::exception &error) {
+                const QString message = QString::fromUtf8(error.what());
+                QMetaObject::invokeMethod(this, [this, message] { fail(message, 4); }, Qt::QueuedConnection);
+            }
+        }
+        if (frame && !frameEnded && paintedRevision) {
+            renderLane().record({nowNs(), Submit, 0, paintedRevision, frame});
+            frameEnded = true;
+        }
+    }
+
+    void readStdin()
+    {
+        char buf[4096];
+        const auto size = ::read(STDIN_FILENO, buf, sizeof(buf));
+        if (size < 0 && (errno == EAGAIN || errno == EINTR))
+            return;
+        if (size <= 0) {
+            fail("stdin 中断", 5);
+            return;
+        }
+        commands.append(buf, size);
+        while (!finished && commands.contains('\n')) {
+            const auto pos = commands.indexOf('\n');
+            const auto msg = QJsonDocument::fromJson(commands.first(pos)).object();
+            commands.remove(0, pos + 1);
+            if (msg.value("schema_version").toString() != version || msg.value("run_id").toString() != runId) {
+                fail("命令身份不匹配", 2);
+                return;
+            }
+            const auto command = msg.value("command").toString();
+            if (command == "start" && ready && !start) {
+                const auto value = msg.value("start_at_ns").toInteger(-1);
+                try {
+                    const auto config = readConfig(directory);
+                    if (config.value("run_id").toString() != runId || value != config.value("measurement").toObject()
+                            .value("start_at_ns").toInteger(-1) || value <= nowNs() ||
+                        value > std::numeric_limits<qint64>::max() - span)
+                        throw std::runtime_error("共同起点已错过、溢出或与配置不符");
+                    start = value;
+                    schedule(start);
+                } catch (const std::exception &error) {
+                    fail(QString::fromUtf8(error.what()), 2);
+                }
+            } else if (command == "stop" && drained && msg.value("start_at_ns").isNull()) {
+                finish({}, 0);
+            } else {
+                fail("命令顺序或参数无效", 2);
+            }
+        }
+        if (commands.size() > 16384)
+            fail("命令过长", 2);
+    }
+
+    void schedule(qint64 deadline)
+    {
+        const auto remaining = std::max<qint64>(0, deadline - nowNs());
+        timer.start(int(remaining / nsPerMs + (remaining % nsPerMs != 0)));
+    }
+
+    void tick()
+    {
+        const auto time = nowNs();
+        const auto end = start + span;
+        if (time < start) {
+            schedule(start);
+            return;
+        }
+        if (nextSlot <= slotCount) {
+            const auto latest = time < end ? 1 + (time - start) / period : slotCount;
+            // 迟到时只做当前槽位；更早的槽位明确跳过，绝对起点不变。
+            for (; nextSlot < latest || (time >= end && nextSlot <= slotCount); ++nextSlot)
+                gui.record({time, Skipped, nextSlot, 0, 0, 0, start + (nextSlot - 1) * period});
+            if (nextSlot <= slotCount && nextSlot == latest) {
+                const auto id = nextSlot++;
+                ++revision;
+                recording.store(true, std::memory_order_release);
+                gui.record({time, Request, id, revision, 0, 0, start + (id - 1) * period});
+                gui.record({nowNs(), StageBegin, 0, revision, 0, revision});
+                item->compute(seed, id, revision, transforms);
+                gui.record({nowNs(), StageEnd, 0, revision, 0, revision});
+                item->update();
+            }
+        }
+        if (time >= end) {
+            QTimer::singleShot(250, this, [this] {
+                if (finished)
+                    return;
+                recording.store(false, std::memory_order_release);
+                drained = true;
+                lifecycle("drained");
+            });
+        } else {
+            schedule(nextSlot <= slotCount ? start + (nextSlot - 1) * period : end);
+        }
+    }
+
+    bool writeCsv(qint64 lost)
+    {
+        QSaveFile file(directory.filePath("app_events.csv"));
+        if (!file.open(QIODevice::WriteOnly))
+            return false;
+        auto line = QByteArray("schema_version,run_id,seq,timestamp_ns,thread_key,event,update_id,revision,frame_id,stage_id,planned_ns,dropped_count\n");
+        if (file.write(line) != line.size())
+            return false;
+        qint64 seq = 0;
+        const auto id = runId.toUtf8();
+        auto emitRow = [&](const Event &event, const char *key) {
+            line = QByteArray(version) + ',' + id + ',' + QByteArray::number(++seq) + ',' +
+                QByteArray::number(event.time) + ',' + key + ',' + eventNames[event.kind];
+            for (const auto field : {event.update, event.revision, event.frame, event.stage, event.planned, event.dropped}) {
+                line += ',';
+                if (field)
+                    line += QByteArray::number(field);
+            }
+            line += '\n';
+            return file.write(line) == line.size();
+        };
+        // 停止渲染后合并单生产者缓冲区，再写盘；热路径没有文件 I/O。
+        auto a = gui.events.cbegin(), b = render.events.cbegin();
+        while (a != gui.events.cend() || b != render.events.cend()) {
+            const bool fromGui = b == render.events.cend() || (a != gui.events.cend() && a->time <= b->time);
+            if (!emitRow(fromGui ? *a++ : *b++, fromGui ? gui.key : render.key))
+                return false;
+        }
+        if (lost && !emitRow({nowNs(), Loss, 0, 0, 0, 0, 0, lost}, ""))
+            return false;
+        return file.commit();
+    }
+
+    void fail(const QString &why, int code) { finish(why, code); }
+
+    void finish(QString why, int code)
+    {
+        if (finished)
+            return;
+        finished = true;
+        timer.stop();
+        watchdog.stop();
+        stdinNotifier->setEnabled(false);
+        recording.store(false, std::memory_order_release);
+        closing.store(true, std::memory_order_release);
+        window.reset(); // 析构结束后渲染线程不再写事件。
+        gui.end();
+        if (render.tid && !render.exited) {
+            render.end(); // 最晚以窗口清理完成作为探针停止的观测边界。
+        }
+        const auto lost = gui.dropped + render.dropped;
+        exporter = std::thread([this, why, code, lost] {
+            const bool saved = writeCsv(lost);
+            QMetaObject::invokeMethod(this, [this, why, code, lost, saved] {
+                if (!saved || code) {
+                    const auto message = saved ? why : (why.isEmpty() ? "应用事件导出失败" : why + "；应用事件导出失败");
+                    lifecycle("error", {{"message", message}, {"lost_events", saved ? QJsonValue(lost) : QJsonValue()}});
+                } else {
+                    lifecycle("done", {{"lost_events", lost}}, identities());
+                }
+                QCoreApplication::exit(code ? code : (saved ? 0 : 5));
+            }, Qt::QueuedConnection);
+        });
+    }
+};
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && QByteArray(argv[1]) == "--version") {
+        std::printf("frametune-demo %s (contract %s)\n", version, version);
+        return 0;
+    }
+    if (argc == 2 && QByteArray(argv[1]) == "--help") {
+        std::puts("frametune-demo --run-dir DIR\n运行固定输入 Qt Quick 波形并导出 v1 应用事件。");
+        return 0;
+    }
+    if (argc != 3 || QByteArray(argv[1]) != "--run-dir") {
+        std::fputs("用法：frametune-demo --run-dir DIR\n", stderr);
+        return 2;
+    }
+    const QString directory = QString::fromLocal8Bit(argv[2]);
+    if (qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")) {
+        std::fputs("缺少 Linux 图形会话（DISPLAY / WAYLAND_DISPLAY）\n", stderr);
+        return 3;
+    }
+    std::signal(SIGINT, [](int signal) { stopSignal = signal; });
+    std::signal(SIGTERM, [](int signal) { stopSignal = signal; });
+    std::signal(SIGPIPE, SIG_IGN);
+    QGuiApplication app(argc, argv);
+    app.setQuitOnLastWindowClosed(false);
+    if (app.platformName() != "xcb" && !app.platformName().startsWith("wayland")) {
+        std::fputs("需要 X11 或 Wayland 图形会话\n", stderr);
+        return 3;
+    }
+    try {
+        Run run(directory);
+        return app.exec();
+    } catch (const std::exception &error) {
+        std::fprintf(stderr, "%s\n", error.what());
+        return 2;
+    }
+}
