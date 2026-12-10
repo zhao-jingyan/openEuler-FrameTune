@@ -63,7 +63,7 @@ def read_proc(pid, name):
 
 
 class Worker:
-    def __init__(self, name, process, log, raw, base, schema):
+    def __init__(self, name, process, log, raw, base, schema, *, wrapped=False):
         self.name = name
         self.process = process
         self.log = log
@@ -72,6 +72,9 @@ class Worker:
         self.base = base
         self.schema = schema
         self.pending = bytearray()
+        self.wrapped = wrapped
+        self.pid = None
+        self.last_message = None
         self.selector = selectors.DefaultSelector()
         self.selector.register(process.stdout, selectors.EVENT_READ)
 
@@ -92,12 +95,13 @@ class Worker:
         message = json.loads(line, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
         validate(message, "lifecycle", self.schema)
         if any(message[key] != value for key, value in self.base.items()) or (
-            message["module"] != self.name or message["pid"] != self.process.pid
+            message["module"] != self.name or not self.accept_pid(message["pid"])
         ):
             raise RunError(f"{self.name} 协议身份不匹配", 4)
         if message["timestamp_ns"] < self.last_ns or message["timestamp_ns"] > monotonic_ns():
             raise RunError(f"{self.name} 生命周期时间戳倒退或超前")
         self.last_ns = message["timestamp_ns"]
+        self.last_message = message
         self.log.write(line + b"\n")
         self.log.flush()
         if message["event"] == "error":
@@ -105,6 +109,26 @@ class Worker:
         if message["event"] != event:
             raise RunError(f"{self.name} 协议顺序错误：期望 {event}，收到 {message['event']}")
         return message
+
+    def accept_pid(self, pid):
+        if self.pid is not None:
+            return pid == self.pid
+        if pid == self.process.pid:
+            self.pid = pid
+            return True
+        if self.wrapped:
+            # sudo 可能另起监控进程；就绪时核对父进程链，之后锁定采集器身份。
+            ancestor = pid
+            while ancestor > 1:
+                try:
+                    parent = int(read_proc(ancestor, "stat").rsplit(")", 1)[1].split()[1])
+                except (OSError, ValueError, IndexError):
+                    return False
+                if parent == self.process.pid:
+                    self.pid = pid
+                    return True
+                ancestor = parent
+        return False
 
     def send(self, command, start=None):
         message = dict(self.base, command=command, start_at_ns=start)
@@ -226,15 +250,33 @@ def verify_background(ready, done, config):
         raise RunError("后台 worker 在采样过程中身份改变", 4)
 
 
+def update_capture(metadata, status, message, schema):
+    details = message["details"]
+    clock, trace, issues = (details.get(name) for name in ("clock", "scheduler_trace", "issues"))
+    if not isinstance(clock, dict) or not isinstance(trace, dict) or not isinstance(issues, list):
+        raise RunError("采集器未报告完整的时钟、轨迹和问题列表")
+    if not all(isinstance(issue, str) and issue for issue in issues):
+        raise RunError("采集器的问题列表格式不正确")
+    if not isinstance(clock.get("alignment"), dict) or clock["alignment"].get("state") == "verified":
+        raise RunError("采集器不可直接声明时钟已对齐")
+    updated = dict(metadata, clock=clock, scheduler_trace=trace)
+    validate(updated, "metadata", schema)
+    loss = module_loss(message, allow_unknown=True)
+    metadata.update(clock=clock, scheduler_trace=trace)
+    status["lost_events"]["scheduler"] = loss
+    status["issues"].extend(issue for issue in issues if issue not in status["issues"])
+
+
 def run(args, config, schema, cpus):
     folder = args.output_root.resolve() / config["run_id"]
     folder.mkdir(parents=True, mode=0o700, exist_ok=False)
     (folder / "logs").mkdir()
     base = {key: config[key] for key in ("schema_version", "run_id")}
     with_background = config["competition"]["workers"] > 0
+    with_capture = config["capture"]["scheduler"]
     status = dict(base, state="created", reason=None, started_ns=None, ended_ns=None,
                   exit_codes=dict.fromkeys(("demo", "collector", "controller", "background")),
-                  lost_events={"app": None, "scheduler": 0, "control": 0,
+                  lost_events={"app": None, "scheduler": None if with_capture else 0, "control": 0,
                                "background": None if with_background else 0}, issues=[])
     write_json(folder / "config.json", config)
     write_json(folder / "status.json", status)
@@ -243,6 +285,8 @@ def run(args, config, schema, cpus):
                             "scheduler_attribution": False, "reasons": ["analysis_not_run"]},
                metrics=None, thread_metrics=[]))
     produced = {"app_events.csv"} | ({"background.csv"} if with_background else set())
+    if with_capture:
+        produced.add("sched_events.csv")
     for name, spec in schema["x-csv-files"].items():
         if name not in produced:
             with (folder / name).open("w", encoding="utf-8", newline="") as stream:
@@ -250,15 +294,17 @@ def run(args, config, schema, cpus):
 
     processes, workers = {}, {}
     code = 0
+    metadata = None
+    collector = None
     with ExitStack() as resources:
-        def launch(name, argv):
+        def launch(name, argv, *, wrapped=False):
             stderr = resources.enter_context((folder / f"logs/{name}.log").open("wb"))
             raw = resources.enter_context((folder / f"logs/{name}.stdout.log").open("wb"))
             process = subprocess.Popen([*argv, "--run-dir", str(folder)], stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, stderr=stderr, start_new_session=True,
                                        preexec_fn=lambda: os.sched_setaffinity(0, cpus), bufsize=0)
             processes[name] = process
-            worker = Worker(name, process, log, raw, base, schema)
+            worker = Worker(name, process, log, raw, base, schema, wrapped=wrapped)
             workers[name] = worker
             return worker
 
@@ -266,12 +312,17 @@ def run(args, config, schema, cpus):
             log = resources.enter_context((folder / "lifecycle.jsonl").open("wb"))
             demo = launch("demo", [args.demo_bin])
             background = launch("background", args.background_command) if with_background else None
+            if with_capture:
+                collector = launch("collector", args.collector_command, wrapped=args.collector_sudo)
             ready = demo.expect("ready", time.monotonic() + 20)
             check_threads(ready["threads"], demo.process.pid, cpus)
             bg_ready = background.expect("ready", time.monotonic() + 20) if background else None
             metadata = make_metadata(base, ready, cpus, demo.process.pid)
             if bg_ready:
                 metadata["provenance"]["component_versions"]["background"] = bg_ready.get("schema_version", VERSION)
+            if collector:
+                capture_ready = collector.expect("ready", time.monotonic() + 20)
+                metadata["provenance"]["component_versions"]["collector"] = capture_ready["schema_version"]
             validate(metadata, "metadata", schema)
             write_json(folder / "metadata.json", metadata)
             start = monotonic_ns() + 500_000_000
@@ -283,8 +334,11 @@ def run(args, config, schema, cpus):
             write_json(folder / "config.json", config)
             status.update(state="running", started_ns=start)
             write_json(folder / "status.json", status)
-            for worker in workers.values():
-                worker.send("start", start)
+            if collector:
+                collector.send("start", start)
+            for name, worker in workers.items():
+                if name != "collector":
+                    worker.send("start", start)
             drained = demo.expect("drained", (start + window) / 1e9 + 10)
             if drained["timestamp_ns"] < start + window:
                 raise RunError("demo 在窗口结束前报告 drained")
@@ -293,6 +347,13 @@ def run(args, config, schema, cpus):
             verify_demo_done(ready, done)
             metadata["threads"] = done["threads"]
             status["lost_events"]["app"] = module_loss(done)
+            if collector:
+                collector.send("stop")
+                capture_done = collector.finish(timeout=40)
+                capture = capture_done["details"].get("capture", {})
+                if not isinstance(capture, dict) or capture.get("start_at_ns") != start:
+                    raise RunError("采集器回报的共同起点与配置不一致")
+                update_capture(metadata, status, capture_done, schema)
             if background:
                 bg_done = background.finish()
                 verify_background(bg_ready, bg_done, config)
@@ -311,7 +372,31 @@ def run(args, config, schema, cpus):
             state = "interrupted" if code in (130, 143) else "failed"
             status.update(state=state, reason=str(exc))
             print(f"{folder}：{exc}", file=sys.stderr)
+            if collector and metadata and collector.last_message and collector.last_message["event"] == "error":
+                try:
+                    update_capture(metadata, status, collector.last_message, schema)
+                    write_json(folder / "metadata.json", metadata)
+                except RunError:
+                    pass
         finally:
+            if collector and collector.process.poll() is None:
+                # 先关管道，让 sudo 中的采集器停采、导出并移除私有实例。
+                collector.process.stdin.close()
+                try:
+                    collector.expect("done", time.monotonic() + 15)
+                except (RunError, OSError, ValueError):
+                    pass
+                if collector.last_message and collector.last_message["event"] in ("done", "error"):
+                    try:
+                        collector.process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        pass
+                if metadata and collector.last_message and collector.last_message["event"] in ("done", "error"):
+                    try:
+                        update_capture(metadata, status, collector.last_message, schema)
+                        write_json(folder / "metadata.json", metadata)
+                    except RunError:
+                        pass
             for name, process in reversed(processes.items()):
                 stop_process(process)
                 status["exit_codes"][name] = process.returncode
@@ -330,6 +415,7 @@ def main(argv=None):
     parser.add_argument("--output-root", type=Path, required=True)
     parser.add_argument("--demo-bin", type=Path, default=ROOT / "build/demo/frametune-demo")
     parser.add_argument("--background-bin", type=Path, help="覆盖内置后台负载入口")
+    parser.add_argument("--collector-sudo", action="store_true", help="仅通过 sudo -n 启动调度采集器")
     args = parser.parse_args(argv)
     if sys.platform != "linux":
         print("runner 只支持 Linux 目标机", file=sys.stderr)
@@ -339,11 +425,11 @@ def main(argv=None):
         config = _read_json(args.config)
         validate(config, "config", schema, 2)
         if (config["strategy"]["kind"] != "default" or
-                config["capture"]["scheduler"] or config["data_origin"] != "measurement" or
+                config["data_origin"] != "measurement" or
                 config["measurement"]["start_at_ns"] is not None or
                 config["workload"]["profile"] not in ("light", "heavy") or
                 config["workload"]["scene_id"] != "waveform-v1"):
-            raise RunError("仅支持 measurement、default、禁用调度采集且起点为 null 的 waveform-v1 轻/重档", 2)
+            raise RunError("仅支持 measurement、default 且起点为 null 的 waveform-v1 轻/重档", 2)
         config["run_id"] = f'{config["run_id"][:64]}-{uuid.uuid4().hex[:12]}'
         cpus = set(config["execution"]["cpus"])
         if not cpus <= os.sched_getaffinity(0):
@@ -354,6 +440,12 @@ def main(argv=None):
             if not shutil.which(str(args.background_bin.resolve())):
                 raise RunError(f"找不到可执行后台负载：{args.background_bin}", 3)
             args.background_command = [args.background_bin.resolve()]
+        args.collector_command = [sys.executable, ROOT / "bin/frametune-collector"]
+        if args.collector_sudo and config["capture"]["scheduler"]:
+            sudo = shutil.which("sudo")
+            if sudo is None:
+                raise RunError("找不到 sudo", 3)
+            args.collector_command[:0] = [sudo, "-n", "--"]
         args.demo_bin = args.demo_bin.resolve()
         if shutil.which(str(args.demo_bin)) is None:
             raise RunError(f"找不到可执行 demo：{args.demo_bin}", 3)
