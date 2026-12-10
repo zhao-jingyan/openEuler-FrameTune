@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from analyze.main import analyze
+from analyze.revisions import audit
 from tools.validate_run import validate_run
 
 FIXTURE = Path(__file__).resolve().parents[1] / "fixtures/s0/valid-run"
@@ -71,6 +72,21 @@ class AnalyzeRun(unittest.TestCase):
         self.assertIsNone(summary["metrics"]["submit_interval_p99_ns"])
         self.assertIsNone(summary["metrics"]["update_unsubmitted_count"])
         self.assertEqual(summary["metrics"]["stage_count"], 4)
+
+    def test_revision_audit_rejects_wrong_submit_and_preserves_metadata(self):
+        self.patch_json("metadata", lambda d: d.update(revision_submission={"state": "unverified", "evidence": None}))
+        path = self.run / "app_events.csv"
+        original = path.read_text()
+        path.write_text(original.replace("FRAME_SUBMIT,,3,2,", "FRAME_SUBMIT,,2,2,"))
+        meta_path = self.run / "metadata.json"
+        before = meta_path.read_bytes()
+        with self.assertRaisesRegex(ValueError, "提交修订 2 与绘制修订 3 不一致"):
+            audit(self.run, record=True)
+        self.assertEqual(meta_path.read_bytes(), before)
+        path.write_text(original)
+        result = audit(self.run, record=True)
+        self.assertEqual((result["revisions_coalesced"], result["revisions_unsubmitted"]), (1, 1))
+        self.assertTrue(self.analyze()["eligibility"]["request_latency"])
 
     def test_malformed_raw_input_does_not_replace_summary(self):
         summary = (self.run / "summary.json").read_bytes()
