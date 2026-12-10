@@ -8,12 +8,12 @@ from statistics import median
 import sys
 
 from tools.run_p1 import build_plan
-from tools.validate_run import _read_json
+from tools.validate_run import _read_json, validate_run
 
-from .alignment import verify_alignment
-from .main import analyze
-from .phases import COLUMNS, phases
-from .revisions import audit
+from .alignment import verify_parsed_alignment
+from .main import analyze_parsed
+from .phases import COLUMNS, phases_parsed
+from .revisions import audit_parsed
 
 
 FLAGS = {
@@ -55,14 +55,17 @@ def compare_k4(profiles):
 
 
 def prepare(run, entry, phase):
+    data = {}
+    if errors := validate_run(run, parsed=data, include_summary=False):
+        raise ValueError("；".join(errors[:10]))
     if entry["scheduler"]:
-        verify_alignment(run, write=True)
-    audit(run, record=True)
-    analyze(run)
+        verify_parsed_alignment(run, data, write=True)
+    audit_parsed(run, data, record=True)
+    analyze_parsed(run, data)
     if phase == "k4":
         output = run / "phases.csv"
         temp = output.with_suffix(".tmp")
-        rows = phases(run)
+        rows = phases_parsed(data)
         with temp.open("w", newline="", encoding="utf-8") as stream:
             writer = csv.writer(stream, lineterminator="\n")
             writer.writerow(COLUMNS)

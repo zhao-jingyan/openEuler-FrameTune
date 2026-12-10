@@ -56,8 +56,9 @@ class AnalyzeRun(unittest.TestCase):
         stages = phases(self.run)
         self.assertEqual(stages[2][5:], (9_000_000, 5_000_000, 4_000_000, 0, 0))
         self.patch_json("config", lambda d: d["measurement"].update(duration_ns=53_000_000))
-        # 采样结束后尚未完成的 0.5 ms 无法从窗内轨迹推断。
-        self.assertEqual(phases(self.run)[3][-1], 500_000)
+        self.assertEqual(phases(self.run)[3][-1], 0, "阶段收尾仍有时钟证据时可以归因")
+        self.patch_json("metadata", lambda d: d["clock"]["alignment"].update(valid_to_trace_ns=1_053_000_000))
+        self.assertEqual(phases(self.run)[3][-1], 500_000, "证据覆盖以外的收尾保持未知")
 
     def test_warmup_excluded_and_stage_can_end_after_window(self):
         self.patch_json("config", lambda d: d["measurement"].update(warmup_ns=16_666_667, duration_ns=43_333_333))

@@ -12,6 +12,7 @@ from jsonschema import Draft202012Validator
 
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas/contract-v1.schema.json"
+DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)")
 
 
 def _reject_constant(value):
@@ -32,11 +33,18 @@ def _read_json(path):
                       object_pairs_hook=_unique_object)
 
 
-def _check_schema(value, definition, schema, location, errors):
-    validator = Draft202012Validator({"$ref": f"#/$defs/{definition}", "$defs": schema["$defs"]})
+def _validator(definition, schema):
+    return Draft202012Validator({"$ref": f"#/$defs/{definition}", "$defs": schema["$defs"]})
+
+
+def _schema_errors(value, validator, location, errors):
     for error in validator.iter_errors(value):
         field = ".".join(str(part) for part in error.absolute_path)
         errors.append(f"{location}{'.' + field if field else ''}：{error.message}")
+
+
+def _check_schema(value, definition, schema, location, errors):
+    _schema_errors(value, _validator(definition, schema), location, errors)
 
 
 def _is_integer_field(definition):
@@ -49,6 +57,8 @@ def _read_csv(path, specification, schema, errors):
     definition = specification["definition"]
     columns = specification["columns"]
     fields = schema["$defs"][definition]["properties"]
+    integer_fields = {name for name, field in fields.items() if _is_integer_field(field)}
+    validator = _validator(definition, schema)
     rows = []
     with path.open(encoding="utf-8", newline="") as handle:
         reader = csv.reader(handle, strict=True)
@@ -63,15 +73,15 @@ def _read_csv(path, specification, schema, errors):
             for name, value in zip(columns, values):
                 if value == "":
                     row[name] = None
-                elif _is_integer_field(fields[name]):
-                    if not re.fullmatch(r"-?(?:0|[1-9][0-9]*)", value):
+                elif name in integer_fields:
+                    if not DECIMAL.fullmatch(value):
                         errors.append(f"{path.name}:{line}.{name}：应为十进制整数")
                         row[name] = value
                     else:
                         row[name] = int(value)
                 else:
                     row[name] = value
-            _check_schema(row, definition, schema, f"{path.name}:{line}", errors)
+            _schema_errors(row, validator, f"{path.name}:{line}", errors)
             rows.append(row)
     return rows
 

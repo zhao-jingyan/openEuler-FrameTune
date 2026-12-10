@@ -128,6 +128,11 @@ def verify_alignment(run_dir, *, write=False):
     errors = validate_run(run_dir, parsed=parsed)
     if errors:
         raise ValueError("运行目录不符合契约：\n" + "\n".join(errors[:25]))
+    return verify_parsed_alignment(run_dir, parsed, write=write)
+
+
+def verify_parsed_alignment(run_dir, parsed, *, write=False):
+    """核对通过契约校验的同一份解析数据。"""
     config, status = (parsed["documents"][name] for name in ("config", "status"))
     if status["state"] != "completed" or not config["capture"]["scheduler"]:
         raise ValueError("时钟核验需要完成且开启调度采集的运行")

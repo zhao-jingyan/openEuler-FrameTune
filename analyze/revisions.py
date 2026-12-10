@@ -19,6 +19,11 @@ def audit(run_dir, *, record=False):
     errors = validate_run(run_dir, parsed=data, include_summary=False)
     if errors:
         raise ValueError("；".join(errors[:10]))
+    return audit_parsed(run_dir, data, record=record)
+
+
+def audit_parsed(run_dir, data, *, record=False):
+    """逐帧核对通过契约校验的同一份解析数据。"""
     config, status = (data["documents"][name] for name in ("config", "status"))
     if status["state"] != "completed" or status["lost_events"]["app"] != 0:
         raise ValueError("K1 需要已完成且无应用事件丢失的运行")

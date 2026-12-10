@@ -186,6 +186,11 @@ def analyze(run_dir, timeline_path=None):
     errors = validate_run(run_dir, parsed=parsed, include_summary=False)
     if errors:
         raise ValueError("运行目录不符合契约：\n" + "\n".join(errors[:25]))
+    return analyze_parsed(run_dir, parsed, timeline_path)
+
+
+def analyze_parsed(run_dir, parsed, timeline_path=None):
+    """分析并写入已通过契约校验的同一份解析数据。"""
     summary, timeline = calculate(parsed)
     errors = []
     _check_schema(summary, "summary", _read_json(SCHEMA_PATH), "summary.json", errors)

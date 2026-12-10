@@ -43,6 +43,11 @@ def phases(run_dir):
     data = {}
     if errors := validate_run(run_dir, parsed=data, include_summary=False):
         raise ValueError("；".join(errors[:10]))
+    return phases_parsed(data)
+
+
+def phases_parsed(data):
+    """分解已通过契约校验的阶段和调度记录。"""
     config, status, meta = (data["documents"][name] for name in ("config", "status", "metadata"))
     if status["state"] != "completed":
         raise ValueError("阶段调度归因需要已完成的运行")
@@ -50,10 +55,19 @@ def phases(run_dir):
     lower = m["start_at_ns"] + m["warmup_ns"]
     upper = lower + m["duration_ns"]
     records = data["records"]
-    _, timeline, reason = scheduler_metrics(records["sched_events.csv"], meta, lower, upper, config, status["lost_events"])
+    events = records["app_events.csv"]
+    coverage_end = upper
+    alignment = meta["clock"]["alignment"]
+    if alignment["state"] == "verified":
+        # 指标以阶段起点选样；收尾跨窗时仅延伸到同时钟证据仍覆盖的位置。
+        max_stage_end = max((row["timestamp_ns"] for row in events if row["event"] == "STAGE_END"), default=upper)
+        verified_end = alignment["valid_to_trace_ns"] + alignment["offset_ns"] - alignment["uncertainty_ns"]
+        coverage_end = max(upper, min(max_stage_end, verified_end))
+    _, timeline, reason = scheduler_metrics(records["sched_events.csv"], meta, lower, coverage_end,
+                                            config, status["lost_events"])
     if not timeline:
         raise ValueError(f"无可归因调度时间线：{reason}")
-    return list(stage_states(records["app_events.csv"], timeline, lower, upper))
+    return list(stage_states(events, timeline, lower, upper))
 
 
 def main(argv=None):
