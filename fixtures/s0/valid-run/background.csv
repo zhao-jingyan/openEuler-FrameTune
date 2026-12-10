@@ -1,0 +1,3 @@
+schema_version,run_id,seq,timestamp_ns,worker_id,pid,interval_start_ns,completed_tasks,task_iterations,checksum
+1.0.0,s0-synthetic-001,1,1030000000,0,4200,1000000000,10,1000,0000000000000001
+1.0.0,s0-synthetic-001,2,1060000000,0,4200,1030000000,12,1000,0000000000000002

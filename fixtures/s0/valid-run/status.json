@@ -1,0 +1,21 @@
+{
+  "schema_version": "1.0.0",
+  "run_id": "s0-synthetic-001",
+  "state": "completed",
+  "reason": null,
+  "started_ns": 1000000000,
+  "ended_ns": 1070000000,
+  "exit_codes": {
+    "demo": 0,
+    "collector": 0,
+    "controller": null,
+    "background": 0
+  },
+  "lost_events": {
+    "app": 0,
+    "scheduler": 0,
+    "control": 0,
+    "background": 0
+  },
+  "issues": []
+}

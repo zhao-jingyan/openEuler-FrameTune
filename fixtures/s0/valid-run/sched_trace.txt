@@ -1,0 +1,1 @@
+# 合成原始轨迹占位；不是 tracefs 实测。规范化事件见 sched_events.csv。

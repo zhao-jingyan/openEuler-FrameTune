@@ -1,0 +1,45 @@
+{
+  "schema_version": "1.0.0",
+  "run_id": "s0-synthetic-001",
+  "data_origin": "synthetic",
+  "workload": {
+    "scene_id": "waveform-v1",
+    "profile": "light",
+    "seed": 42,
+    "samples_per_update": 128,
+    "transforms_per_sample": 4,
+    "update_period_ns": 16666667,
+    "stage_budget_ns": 8000000
+  },
+  "measurement": {
+    "start_at_ns": 1000000000,
+    "warmup_ns": 0,
+    "duration_ns": 60000000
+  },
+  "strategy": {
+    "kind": "default",
+    "target_roles": [
+      "gui",
+      "render"
+    ],
+    "target_nice": null
+  },
+  "competition": {
+    "workers": 1,
+    "task_iterations": 1000
+  },
+  "execution": {
+    "cpus": [
+      0,
+      1
+    ]
+  },
+  "capture": {
+    "scheduler": true
+  },
+  "frozen": {
+    "workload": false,
+    "targets": false,
+    "protocol": false
+  }
+}

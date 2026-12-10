@@ -1,0 +1,2745 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "FrameTune S0 契约 v1",
+  "description": "JSON 文档与解码后的 CSV 记录定义；x-csv-files 规定文件、定义与列顺序。",
+  "$defs": {
+    "thread": {
+      "type": "object",
+      "properties": {
+        "thread_key": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "tid": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "starttime_ticks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "enum": [
+              "gui",
+              "render"
+            ]
+          },
+          "minItems": 1,
+          "uniqueItems": true
+        },
+        "original_nice": {
+          "type": "integer",
+          "minimum": -20,
+          "maximum": 19
+        },
+        "registered_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "exited_ns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "thread_key",
+        "pid",
+        "tid",
+        "starttime_ticks",
+        "roles",
+        "original_nice",
+        "registered_ns",
+        "exited_ns"
+      ],
+      "additionalProperties": false
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+        },
+        "data_origin": {
+          "enum": [
+            "synthetic",
+            "measurement"
+          ]
+        },
+        "workload": {
+          "type": "object",
+          "properties": {
+            "scene_id": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            "profile": {
+              "enum": [
+                "light",
+                "heavy",
+                "alternating"
+              ]
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            "samples_per_update": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            "transforms_per_sample": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            "update_period_ns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            "stage_budget_ns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          "required": [
+            "scene_id",
+            "profile",
+            "seed",
+            "samples_per_update",
+            "transforms_per_sample",
+            "update_period_ns",
+            "stage_budget_ns"
+          ],
+          "additionalProperties": false
+        },
+        "measurement": {
+          "type": "object",
+          "properties": {
+            "start_at_ns": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9223372036854775807
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "warmup_ns": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            "duration_ns": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          "required": [
+            "start_at_ns",
+            "warmup_ns",
+            "duration_ns"
+          ],
+          "additionalProperties": false
+        },
+        "strategy": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "enum": [
+                "default",
+                "fixed"
+              ]
+            },
+            "target_roles": {
+              "type": "array",
+              "items": {
+                "enum": [
+                  "gui",
+                  "render"
+                ]
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            },
+            "target_nice": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": -20,
+                  "maximum": 19
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "kind",
+            "target_roles",
+            "target_nice"
+          ],
+          "additionalProperties": false
+        },
+        "competition": {
+          "type": "object",
+          "properties": {
+            "workers": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            "task_iterations": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            }
+          },
+          "required": [
+            "workers",
+            "task_iterations"
+          ],
+          "additionalProperties": false
+        },
+        "execution": {
+          "type": "object",
+          "properties": {
+            "cpus": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9223372036854775807
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "cpus"
+          ],
+          "additionalProperties": false
+        },
+        "capture": {
+          "type": "object",
+          "properties": {
+            "scheduler": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "scheduler"
+          ],
+          "additionalProperties": false
+        },
+        "frozen": {
+          "type": "object",
+          "properties": {
+            "workload": {
+              "type": "boolean"
+            },
+            "targets": {
+              "type": "boolean"
+            },
+            "protocol": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "workload",
+            "targets",
+            "protocol"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "data_origin",
+        "workload",
+        "measurement",
+        "strategy",
+        "competition",
+        "execution",
+        "capture",
+        "frozen"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "strategy": {
+                "properties": {
+                  "kind": {
+                    "const": "default"
+                  }
+                }
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "strategy": {
+                "properties": {
+                  "target_nice": {
+                    "type": "null"
+                  }
+                }
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "strategy": {
+                "properties": {
+                  "target_nice": {
+                    "type": "integer",
+                    "minimum": -20,
+                    "maximum": 19
+                  }
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "metadata": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+        },
+        "provenance": {
+          "type": "object",
+          "properties": {
+            "git_revision": {
+              "type": "string",
+              "minLength": 1
+            },
+            "git_dirty": {
+              "type": "boolean"
+            },
+            "component_versions": {
+              "type": "object",
+              "additionalProperties": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "required": [
+            "git_revision",
+            "git_dirty",
+            "component_versions"
+          ],
+          "additionalProperties": false
+        },
+        "environment": {
+          "type": "object",
+          "properties": {
+            "os_name": {
+              "type": "string",
+              "minLength": 1
+            },
+            "os_release": {
+              "type": "string",
+              "minLength": 1
+            },
+            "kernel_release": {
+              "type": "string",
+              "minLength": 1
+            },
+            "architecture": {
+              "type": "string",
+              "minLength": 1
+            },
+            "qt_version": {
+              "type": "string",
+              "minLength": 1
+            },
+            "graphics_backend": {
+              "type": "string",
+              "minLength": 1
+            },
+            "render_loop": {
+              "type": "string",
+              "minLength": 1
+            },
+            "boot_id": {
+              "type": "string",
+              "minLength": 1
+            },
+            "clk_tck": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            "cgroup": {
+              "type": "string",
+              "minLength": 1
+            },
+            "autogroup": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "effective_cpus": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9223372036854775807
+              },
+              "minItems": 1,
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "os_name",
+            "os_release",
+            "kernel_release",
+            "architecture",
+            "qt_version",
+            "graphics_backend",
+            "render_loop",
+            "boot_id",
+            "clk_tck",
+            "cgroup",
+            "autogroup",
+            "effective_cpus"
+          ],
+          "additionalProperties": false
+        },
+        "clock": {
+          "type": "object",
+          "properties": {
+            "app_clock": {
+              "const": "CLOCK_MONOTONIC"
+            },
+            "trace_clock": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "alignment": {
+              "type": "object",
+              "properties": {
+                "state": {
+                  "enum": [
+                    "unverified",
+                    "verified",
+                    "unavailable"
+                  ]
+                },
+                "offset_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "uncertainty_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "valid_from_trace_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "valid_to_trace_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "evidence": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                }
+              },
+              "required": [
+                "state",
+                "offset_ns",
+                "uncertainty_ns",
+                "valid_from_trace_ns",
+                "valid_to_trace_ns",
+                "evidence"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "app_clock",
+            "trace_clock",
+            "alignment"
+          ],
+          "additionalProperties": false
+        },
+        "revision_submission": {
+          "type": "object",
+          "properties": {
+            "state": {
+              "enum": [
+                "unverified",
+                "verified",
+                "failed"
+              ]
+            },
+            "evidence": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "state",
+            "evidence"
+          ],
+          "additionalProperties": false
+        },
+        "scheduler_trace": {
+          "type": "object",
+          "properties": {
+            "path": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "format": {
+              "anyOf": [
+                {
+                  "type": "string",
+                  "minLength": 1
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "path",
+            "format"
+          ],
+          "additionalProperties": false
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/thread"
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "provenance",
+        "environment",
+        "clock",
+        "revision_submission",
+        "scheduler_trace",
+        "threads"
+      ],
+      "additionalProperties": false
+    },
+    "status": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+        },
+        "state": {
+          "enum": [
+            "created",
+            "running",
+            "completed",
+            "failed",
+            "interrupted"
+          ]
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "started_ns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ended_ns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "exit_codes": {
+          "type": "object",
+          "properties": {
+            "demo": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "collector": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "controller": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "background": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "maximum": 9223372036854775807
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "demo",
+            "collector",
+            "controller",
+            "background"
+          ],
+          "additionalProperties": false
+        },
+        "lost_events": {
+          "type": "object",
+          "properties": {
+            "app": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9223372036854775807
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "scheduler": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9223372036854775807
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "control": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9223372036854775807
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "background": {
+              "anyOf": [
+                {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9223372036854775807
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "app",
+            "scheduler",
+            "control",
+            "background"
+          ],
+          "additionalProperties": false
+        },
+        "issues": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          },
+          "uniqueItems": true
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "state",
+        "reason",
+        "started_ns",
+        "ended_ns",
+        "exit_codes",
+        "lost_events",
+        "issues"
+      ],
+      "additionalProperties": false
+    },
+    "summary": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+        },
+        "data_origin": {
+          "enum": [
+            "synthetic",
+            "measurement"
+          ]
+        },
+        "analysis_state": {
+          "enum": [
+            "not_run",
+            "completed",
+            "failed"
+          ]
+        },
+        "eligibility": {
+          "type": "object",
+          "properties": {
+            "performance_comparison": {
+              "type": "boolean"
+            },
+            "request_latency": {
+              "type": "boolean"
+            },
+            "scheduler_attribution": {
+              "type": "boolean"
+            },
+            "reasons": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              },
+              "uniqueItems": true
+            }
+          },
+          "required": [
+            "performance_comparison",
+            "request_latency",
+            "scheduler_attribution",
+            "reasons"
+          ],
+          "additionalProperties": false
+        },
+        "metrics": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "stage_count": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                },
+                "stage_p95_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "ns"
+                },
+                "stage_p99_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "ns"
+                },
+                "stage_over_budget_count": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                },
+                "stage_over_budget_ratio": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "ratio"
+                },
+                "update_planned_count": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                },
+                "update_requested_count": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                },
+                "update_skipped_count": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                },
+                "update_late_count": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                },
+                "update_coalesced_count": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                },
+                "update_unsubmitted_count": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                },
+                "request_to_submit_p95_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "ns"
+                },
+                "request_to_submit_p99_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "ns"
+                },
+                "submit_interval_p95_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "ns"
+                },
+                "submit_interval_p99_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "ns"
+                },
+                "background_tasks": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                },
+                "background_tasks_per_s": {
+                  "anyOf": [
+                    {
+                      "type": "number",
+                      "minimum": 0
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "tasks/s"
+                },
+                "controller_cpu_ns": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "ns"
+                },
+                "control_call_count": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                },
+                "control_failure_count": {
+                  "anyOf": [
+                    {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9223372036854775807
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "x-unit": "count"
+                }
+              },
+              "required": [
+                "stage_count",
+                "stage_p95_ns",
+                "stage_p99_ns",
+                "stage_over_budget_count",
+                "stage_over_budget_ratio",
+                "update_planned_count",
+                "update_requested_count",
+                "update_skipped_count",
+                "update_late_count",
+                "update_coalesced_count",
+                "update_unsubmitted_count",
+                "request_to_submit_p95_ns",
+                "request_to_submit_p99_ns",
+                "submit_interval_p95_ns",
+                "submit_interval_p99_ns",
+                "background_tasks",
+                "background_tasks_per_s",
+                "controller_cpu_ns",
+                "control_call_count",
+                "control_failure_count"
+              ],
+              "additionalProperties": false
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "thread_metrics": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "thread_key": {
+                "type": "string",
+                "minLength": 1,
+                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+              },
+              "coverage_start_ns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9223372036854775807
+              },
+              "coverage_end_ns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9223372036854775807
+              },
+              "running_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9223372036854775807
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "runnable_wait_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9223372036854775807
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "blocked_or_unknown_ns": {
+                "anyOf": [
+                  {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9223372036854775807
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "precise": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "thread_key",
+              "coverage_start_ns",
+              "coverage_end_ns",
+              "running_ns",
+              "runnable_wait_ns",
+              "blocked_or_unknown_ns",
+              "precise"
+            ],
+            "additionalProperties": false
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "data_origin",
+        "analysis_state",
+        "eligibility",
+        "metrics",
+        "thread_metrics"
+      ],
+      "additionalProperties": false
+    },
+    "app_event": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "timestamp_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "thread_key": {
+          "anyOf": [
+            {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "event": {
+          "enum": [
+            "THREAD_START",
+            "THREAD_END",
+            "UPDATE_REQUEST",
+            "UPDATE_SKIPPED",
+            "STAGE_BEGIN",
+            "STAGE_END",
+            "FRAME_BEGIN",
+            "SYNC_CONSUME",
+            "RENDER_BEGIN",
+            "RENDER_END",
+            "FRAME_SUBMIT",
+            "LOSS"
+          ]
+        },
+        "update_id": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "revision": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frame_id": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stage_id": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "planned_ns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dropped_count": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "seq",
+        "timestamp_ns",
+        "thread_key",
+        "event",
+        "update_id",
+        "revision",
+        "frame_id",
+        "stage_id",
+        "planned_ns",
+        "dropped_count"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "UPDATE_REQUEST"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "update_id": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "revision": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "planned_ns": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "UPDATE_SKIPPED"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "update_id": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "planned_ns": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "revision": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "STAGE_BEGIN"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "stage_id": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "revision": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "STAGE_END"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "stage_id": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "revision": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "FRAME_BEGIN"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "frame_id": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "RENDER_BEGIN"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "frame_id": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "RENDER_END"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "frame_id": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "SYNC_CONSUME"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "frame_id": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "revision": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "FRAME_SUBMIT"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "frame_id": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "revision": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "THREAD_START"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "THREAD_END"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "thread_key": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "LOSS"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "dropped_count": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "THREAD_START"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "planned_ns": {
+                "type": "null"
+              },
+              "revision": {
+                "type": "null"
+              },
+              "stage_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              },
+              "frame_id": {
+                "type": "null"
+              },
+              "update_id": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "THREAD_END"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "planned_ns": {
+                "type": "null"
+              },
+              "revision": {
+                "type": "null"
+              },
+              "stage_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              },
+              "frame_id": {
+                "type": "null"
+              },
+              "update_id": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "UPDATE_REQUEST"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "frame_id": {
+                "type": "null"
+              },
+              "stage_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "UPDATE_SKIPPED"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "revision": {
+                "type": "null"
+              },
+              "stage_id": {
+                "type": "null"
+              },
+              "frame_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "STAGE_BEGIN"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "planned_ns": {
+                "type": "null"
+              },
+              "frame_id": {
+                "type": "null"
+              },
+              "update_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "STAGE_END"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "planned_ns": {
+                "type": "null"
+              },
+              "frame_id": {
+                "type": "null"
+              },
+              "update_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "FRAME_BEGIN"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "planned_ns": {
+                "type": "null"
+              },
+              "revision": {
+                "type": "null"
+              },
+              "stage_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              },
+              "update_id": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "SYNC_CONSUME"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "planned_ns": {
+                "type": "null"
+              },
+              "stage_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              },
+              "update_id": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "RENDER_BEGIN"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "planned_ns": {
+                "type": "null"
+              },
+              "revision": {
+                "type": "null"
+              },
+              "stage_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              },
+              "update_id": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "RENDER_END"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "planned_ns": {
+                "type": "null"
+              },
+              "revision": {
+                "type": "null"
+              },
+              "stage_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              },
+              "update_id": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "FRAME_SUBMIT"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "planned_ns": {
+                "type": "null"
+              },
+              "stage_id": {
+                "type": "null"
+              },
+              "dropped_count": {
+                "type": "null"
+              },
+              "update_id": {
+                "type": "null"
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "LOSS"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "planned_ns": {
+                "type": "null"
+              },
+              "revision": {
+                "type": "null"
+              },
+              "stage_id": {
+                "type": "null"
+              },
+              "frame_id": {
+                "type": "null"
+              },
+              "update_id": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    },
+    "sched_event": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "timestamp_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "cpu": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "event": {
+          "enum": [
+            "wakeup",
+            "wakeup_new",
+            "switch",
+            "migrate",
+            "exit",
+            "loss"
+          ]
+        },
+        "tid": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "other_tid": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "prev_state": {
+          "anyOf": [
+            {
+              "enum": [
+                "runnable",
+                "blocked",
+                "exited",
+                "unknown"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "target_cpu": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "dropped_count": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "seq",
+        "timestamp_ns",
+        "cpu",
+        "event",
+        "tid",
+        "other_tid",
+        "prev_state",
+        "target_cpu",
+        "dropped_count"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "switch"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "tid": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "other_tid": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "prev_state": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "wakeup"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "tid": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "wakeup_new"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "tid": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "exit"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "tid": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "migrate"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "tid": {
+                "not": {
+                  "type": "null"
+                }
+              },
+              "target_cpu": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        },
+        {
+          "if": {
+            "properties": {
+              "event": {
+                "const": "loss"
+              }
+            },
+            "required": [
+              "event"
+            ]
+          },
+          "then": {
+            "properties": {
+              "dropped_count": {
+                "not": {
+                  "type": "null"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "control_event": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "timestamp_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "thread_key": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
+        },
+        "operation": {
+          "enum": [
+            "read",
+            "set",
+            "restore"
+          ]
+        },
+        "previous_nice": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -20,
+              "maximum": 19
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "requested_nice": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -20,
+              "maximum": 19
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "observed_nice": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": -20,
+              "maximum": 19
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "request_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "call_start_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "call_end_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "outcome": {
+          "enum": [
+            "ok",
+            "permission_denied",
+            "target_exited",
+            "identity_mismatch",
+            "syscall_failed",
+            "verify_failed",
+            "restore_failed"
+          ]
+        },
+        "errno": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "seq",
+        "timestamp_ns",
+        "thread_key",
+        "operation",
+        "previous_nice",
+        "requested_nice",
+        "observed_nice",
+        "request_ns",
+        "call_start_ns",
+        "call_end_ns",
+        "outcome",
+        "errno"
+      ],
+      "additionalProperties": false
+    },
+    "background_sample": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+        },
+        "seq": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "timestamp_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "worker_id": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "interval_start_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "completed_tasks": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "task_iterations": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "checksum": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[0-9a-f]{16}$"
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "seq",
+        "timestamp_ns",
+        "worker_id",
+        "pid",
+        "interval_start_ns",
+        "completed_tasks",
+        "task_iterations",
+        "checksum"
+      ],
+      "additionalProperties": false
+    },
+    "lifecycle": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+        },
+        "module": {
+          "enum": [
+            "demo",
+            "collector",
+            "controller",
+            "background",
+            "runner",
+            "analyze"
+          ]
+        },
+        "event": {
+          "enum": [
+            "ready",
+            "drained",
+            "done",
+            "error"
+          ]
+        },
+        "timestamp_ns": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9223372036854775807
+        },
+        "pid": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 9223372036854775807
+        },
+        "details": {
+          "type": "object"
+        },
+        "threads": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/thread"
+          }
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "module",
+        "event",
+        "timestamp_ns",
+        "pid",
+        "details",
+        "threads"
+      ],
+      "additionalProperties": false
+    },
+    "command": {
+      "type": "object",
+      "properties": {
+        "schema_version": {
+          "const": "1.0.0"
+        },
+        "run_id": {
+          "type": "string",
+          "minLength": 1,
+          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
+        },
+        "command": {
+          "enum": [
+            "start",
+            "stop"
+          ]
+        },
+        "start_at_ns": {
+          "anyOf": [
+            {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9223372036854775807
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "run_id",
+        "command",
+        "start_at_ns"
+      ],
+      "additionalProperties": false,
+      "allOf": [
+        {
+          "if": {
+            "properties": {
+              "command": {
+                "const": "start"
+              }
+            }
+          },
+          "then": {
+            "properties": {
+              "start_at_ns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9223372036854775807
+              }
+            }
+          },
+          "else": {
+            "properties": {
+              "start_at_ns": {
+                "type": "null"
+              }
+            }
+          }
+        }
+      ]
+    }
+  },
+  "x-csv-files": {
+    "app_events.csv": {
+      "definition": "app_event",
+      "columns": [
+        "schema_version",
+        "run_id",
+        "seq",
+        "timestamp_ns",
+        "thread_key",
+        "event",
+        "update_id",
+        "revision",
+        "frame_id",
+        "stage_id",
+        "planned_ns",
+        "dropped_count"
+      ]
+    },
+    "sched_events.csv": {
+      "definition": "sched_event",
+      "columns": [
+        "schema_version",
+        "run_id",
+        "seq",
+        "timestamp_ns",
+        "cpu",
+        "event",
+        "tid",
+        "other_tid",
+        "prev_state",
+        "target_cpu",
+        "dropped_count"
+      ]
+    },
+    "control_events.csv": {
+      "definition": "control_event",
+      "columns": [
+        "schema_version",
+        "run_id",
+        "seq",
+        "timestamp_ns",
+        "thread_key",
+        "operation",
+        "previous_nice",
+        "requested_nice",
+        "observed_nice",
+        "request_ns",
+        "call_start_ns",
+        "call_end_ns",
+        "outcome",
+        "errno"
+      ]
+    },
+    "background.csv": {
+      "definition": "background_sample",
+      "columns": [
+        "schema_version",
+        "run_id",
+        "seq",
+        "timestamp_ns",
+        "worker_id",
+        "pid",
+        "interval_start_ns",
+        "completed_tasks",
+        "task_iterations",
+        "checksum"
+      ]
+    }
+  }
+}

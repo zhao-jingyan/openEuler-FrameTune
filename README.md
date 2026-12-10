@@ -2,7 +2,7 @@
 
 面向 openEuler 的 Qt 图形应用帧时延分析与 CPU 调优工具。
 
-**当前状态：已完成初步源码调研和实验设计，尚未实现工具，也没有实测性能收益。** 本项目与 openEuler 官方不存在隶属关系。
+**当前状态：已完成初步源码调研、实验设计与 S0 共享接口；业务模块尚未实现，也没有实测性能收益。** 本项目与 openEuler 官方不存在隶属关系。
 
 ## 要回答的问题
 
@@ -44,7 +44,16 @@ Qt 应用：场景修订、帧阶段、工作时长、目标线程
 | runner | 后台负载和批量对照实验 | 待开发 |
 | analyze | 统计指标、归因时间线和对照图 | 待开发 |
 
-目前没有可运行程序或安装命令。模块目录在开始实现时创建。
+目前仅提供共享契约与校验入口，业务模块目录在开始实现时创建。后续模块统一遵守 [S0 接口契约](docs/interface-contract.md)。
+
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python tools/validate_run.py fixtures/s0/valid-run
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+`fixtures/s0/valid-run` 是合成联调样例；校验通过只说明格式与关联约束符合契约，不代表真实环境兼容、实验关口通过或性能收益成立。
 
 ## 实验顺序
 
@@ -89,6 +98,8 @@ OpenHarmony 已有帧感知框架，Android 已有目标与实际工作时长反
 - [TODO](TODO.md)：按验证关口排序的执行清单。
 - [分步实验方案](docs/experiment-plan.md)：逐步操作、对照与数据约定。
 - [执行 DAG](docs/execution-dag.md)：任务依赖、并行工作包、汇合点和关口放行规则。
+- [S0 接口契约](docs/interface-contract.md)：事件、时钟、线程身份、运行目录、CLI 与就绪协议。
+- [契约 schema](schemas/contract-v1.schema.json)：JSON/CSV 结构定义与固定列序。
 - [参考资料](docs/references.md)：官方文档、固定源码提交和已确认限制。
 - [来源清单](docs/sources.json)：调研来源与原始抓取内容的校验值。
 

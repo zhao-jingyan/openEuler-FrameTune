@@ -1,0 +1,74 @@
+{
+  "schema_version": "1.0.0",
+  "run_id": "s0-synthetic-001",
+  "provenance": {
+    "git_revision": "synthetic-fixture",
+    "git_dirty": false,
+    "component_versions": {
+      "fixture": "1.0.0"
+    }
+  },
+  "environment": {
+    "os_name": "synthetic",
+    "os_release": "fixture-only",
+    "kernel_release": "fixture-only",
+    "architecture": "synthetic",
+    "qt_version": "fixture-only",
+    "graphics_backend": "fixture-only",
+    "render_loop": "threaded",
+    "boot_id": "synthetic-boot-001",
+    "clk_tck": 100,
+    "cgroup": "/synthetic",
+    "autogroup": null,
+    "effective_cpus": [
+      0,
+      1
+    ]
+  },
+  "clock": {
+    "app_clock": "CLOCK_MONOTONIC",
+    "trace_clock": "mono",
+    "alignment": {
+      "state": "verified",
+      "offset_ns": 0,
+      "uncertainty_ns": 0,
+      "valid_from_trace_ns": 990000000,
+      "valid_to_trace_ns": 1070000000,
+      "evidence": "合成时间戳按同一数轴构造，仅供契约测试，不是 K2 实测。"
+    }
+  },
+  "revision_submission": {
+    "state": "verified",
+    "evidence": "样例显式配对 SYNC_CONSUME 与 FRAME_SUBMIT，不是 K1 实测。"
+  },
+  "scheduler_trace": {
+    "path": "sched_trace.txt",
+    "format": "synthetic-text"
+  },
+  "threads": [
+    {
+      "thread_key": "gui-1",
+      "pid": 4100,
+      "tid": 4100,
+      "starttime_ticks": 900,
+      "roles": [
+        "gui"
+      ],
+      "original_nice": 0,
+      "registered_ns": 990000000,
+      "exited_ns": 1070000000
+    },
+    {
+      "thread_key": "render-1",
+      "pid": 4100,
+      "tid": 4101,
+      "starttime_ticks": 901,
+      "roles": [
+        "render"
+      ],
+      "original_nice": 0,
+      "registered_ns": 990000000,
+      "exited_ns": 1070000000
+    }
+  ]
+}
