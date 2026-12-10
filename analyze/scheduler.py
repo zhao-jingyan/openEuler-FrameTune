@@ -60,7 +60,8 @@ def scheduler_metrics(rows, metadata, lower, upper, config, loss):
         return [], [], "no_scheduler_events"
     offset = alignment["offset_ns"]
     trace_lower, trace_upper = alignment["valid_from_trace_ns"], alignment["valid_to_trace_ns"]
-    if lower < trace_lower + offset or upper > trace_upper + offset:
+    uncertainty = alignment["uncertainty_ns"]
+    if lower < trace_lower + offset + uncertainty or upper > trace_upper + offset - uncertainty:
         return [], [], "sample_outside_verified_clock_window"
 
     by_tid = defaultdict(list)

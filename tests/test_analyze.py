@@ -8,6 +8,7 @@ import tempfile
 import unittest
 
 from analyze.main import analyze
+from analyze.phases import phases
 from analyze.revisions import audit
 from tools.validate_run import validate_run
 
@@ -51,6 +52,13 @@ class AnalyzeRun(unittest.TestCase):
         self.assertIn((1_035_000_000, 1_037_000_000, "0"), waits)
         self.assertIn((1_037_000_000, 1_039_000_000, "1"), waits)
 
+    def test_stage_breakdown_splits_preemption_and_keeps_unobserved_tail(self):
+        stages = phases(self.run)
+        self.assertEqual(stages[2][5:], (9_000_000, 5_000_000, 4_000_000, 0, 0))
+        self.patch_json("config", lambda d: d["measurement"].update(duration_ns=53_000_000))
+        # 采样结束后尚未完成的 0.5 ms 无法从窗内轨迹推断。
+        self.assertEqual(phases(self.run)[3][-1], 500_000)
+
     def test_warmup_excluded_and_stage_can_end_after_window(self):
         self.patch_json("config", lambda d: d["measurement"].update(warmup_ns=16_666_667, duration_ns=43_333_333))
         file = self.run / "app_events.csv"
@@ -61,6 +69,14 @@ class AnalyzeRun(unittest.TestCase):
         self.assertEqual(m["stage_p99_ns"], 10_000_000)
         self.assertIsNone(m["submit_interval_p95_ns"])
         self.assertIsNone(m["background_tasks"], "跨窗口任务数不能按比例猜测")
+
+    def test_clock_verification_keeps_outside_records_but_requires_window_margin(self):
+        self.patch_json("metadata", lambda d: d["clock"]["alignment"].update(
+            valid_from_trace_ns=999_000_000, valid_to_trace_ns=1_061_000_000, uncertainty_ns=1_000))
+        self.assertTrue(self.analyze()["eligibility"]["scheduler_attribution"])
+        self.patch_json("metadata", lambda d: d["clock"]["alignment"].update(uncertainty_ns=1_000_001))
+        with self.assertRaisesRegex(ValueError, "验证区间考虑不确定度后未完全覆盖采样窗口"):
+            analyze(self.run)
 
     def test_unverified_clocks_and_loss_suppress_derived_metrics(self):
         self.patch_json("metadata", lambda d: d["clock"]["alignment"].update(state="unverified"))

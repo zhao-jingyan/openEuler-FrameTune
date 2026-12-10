@@ -14,7 +14,7 @@
 
 应用、runner、后台程序和控制器在目标机使用 `CLOCK_MONOTONIC`，所有 `*_ns` 为该时钟数轴上的整数纳秒；时长、预算也用纳秒。调度 CSV 的 timestamp_ns 保留 trace clock 数轴，**不在导出时静默换算**。
 
-`metadata.clock` 记录实际 trace clock 及验证结果。验证后的换算约定为 `app_ns = trace_ns + offset_ns`，同时给出不确定度、有效 trace 时间区间和证据路径。名字相似或同为单调时钟不足以自动标为 verified；K2 负责跨 CPU 顺序和对齐的实测验证。时钟未验证时可输出应用阶段指标，禁止跨时钟精确调度归因。
+`metadata.clock` 记录实际 trace clock 及验证结果。验证后的换算约定为 `app_ns = trace_ns + offset_ns`，同时给出不确定度、有效 trace 时间区间和证据路径。名字相似或同为单调时钟不足以自动标为 verified；K2 负责跨 CPU 顺序和对齐的实测验证。时钟未验证时可输出应用阶段指标，禁止跨时钟精确调度归因。考虑偏移不确定度后，验证区间必须覆盖采样窗口；原始和归一化轨迹可保留边界外记录，归因不使用这些记录。
 
 线程身份由 `metadata.environment.boot_id`、`pid`、`tid`、`starttime_ticks` 联合确定；starttime_ticks 是目标线程 `/proc/<pid>/task/<tid>/stat` 的启动时刻字段，保留原始 tick，并记录目标系统的 `clk_tck`。运行内使用唯一 `thread_key` 引用该身份。TID 被复用时分配新的 key，不能仅凭线程名或数值 TID 认领旧线程。
 
@@ -95,7 +95,7 @@ summary.analysis_state 初始为 not_run，metrics=null，三个 eligibility 均
 | --- | --- |
 | performance_comparison | measurement 来源、完整运行及分析、冻结三项完成、无丢失或未知量、无控制/恢复失败、无组件异常及 issues；最终实验关口仍需另行审查。 |
 | request_latency | 分析完成、K1 关联已验证、应用事件完整。 |
-| scheduler_attribution | 分析完成、采集开启、K2 时钟已验证且事件在验证区间内、调度与应用事件完整。 |
+| scheduler_attribution | 分析完成、采集开启、K2 时钟验证区间覆盖采样窗口、调度与应用事件完整。 |
 
 `data_origin=synthetic` 永远禁止 performance_comparison；它可以用于验证分析算法，但不能证明 K1/K2 实测已通过。资格关闭时 reasons 列出原因，相关指标为 null，不能用零代替缺失。线程统计保留各自覆盖区间，不把并行线程时间相加当作帧总时长。
 

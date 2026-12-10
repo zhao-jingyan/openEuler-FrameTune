@@ -220,7 +220,14 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
             lower, upper = alignment["valid_from_trace_ns"], alignment["valid_to_trace_ns"]
             if lower is not None and upper is not None:
                 check(lower <= upper, "时钟验证区间倒置")
-                check(all(lower <= row["timestamp_ns"] <= upper for row in sched), "调度事件超出时钟验证区间")
+                measure = config["measurement"]
+                start, offset, uncertainty = (measure["start_at_ns"], alignment["offset_ns"],
+                                               alignment["uncertainty_ns"])
+                if complete and config["capture"]["scheduler"] and None not in (start, offset, uncertainty):
+                    sample_start = start + measure["warmup_ns"]
+                    sample_end = sample_start + measure["duration_ns"]
+                    check(lower + offset + uncertainty <= sample_start and sample_end <= upper + offset - uncertainty,
+                          "时钟验证区间考虑不确定度后未完全覆盖采样窗口")
             check(meta["clock"]["trace_clock"] is not None, "已验证时钟缺少 trace_clock")
         if meta["revision_submission"]["state"] == "verified":
             check(meta["revision_submission"]["evidence"] is not None, "修订关联验证缺少 evidence")
@@ -260,7 +267,9 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
             last_timestamp[key] = ts
             if key in threads and kind in ("THREAD_START", "THREAD_END"):
                 boundary = threads[key]["registered_ns" if kind == "THREAD_START" else "exited_ns"]
-                check(ts == boundary, f"{kind} 与线程登记边界不一致")
+                # 失败时可能只来得及导出应用事件，未完成握手同步退出边界。
+                if complete or boundary is not None:
+                    check(ts == boundary, f"{kind} 与线程登记边界不一致")
         if kind in ("UPDATE_REQUEST", "UPDATE_SKIPPED"):
             uid = event["update_id"]
             check(uid not in updates, "update_id 重复")
