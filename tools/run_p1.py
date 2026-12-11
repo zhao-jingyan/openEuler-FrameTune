@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""生成并串行执行 P1 的 K3/K4 预设采样计划。"""
+"""生成并串行执行 K3、K4、K5、F0a、F0b 的预设采样计划。"""
 
 import argparse
 import copy
@@ -7,18 +7,23 @@ import fcntl
 import hashlib
 import json
 import os
+import random
 import re
 import signal
 import subprocess
 import sys
 from contextlib import contextmanager
 from datetime import datetime, timezone
+from itertools import permutations
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 GUEST_LOCK = Path("/tmp/frametune-guest-experiment.lock")
 PROFILES = ("light", "heavy")
 VERSION = 1
+F0B_SEED = 2026121102
+F0B_BLOCKS = 5
+F0B_NICE = {"default": None, "render-5": -5, "render-10": -10}
 
 
 def read_json(path):
@@ -31,38 +36,75 @@ def write_json(path, value):
     pending.replace(path)
 
 
+def read_evidence(path):
+    path = path.resolve()
+    content = path.read_bytes()
+    return json.loads(content), {"path": str(path), "sha256": hashlib.sha256(content).hexdigest()}
+
+
 def build_plan(phase):
     configs = {}
     order = []
-    for profile in PROFILES:
+    fixed_protocol = phase in ("f0a", "f0b")
+    heavy_only = phase == "k5" or fixed_protocol
+    profiles = ("heavy",) if heavy_only else PROFILES
+    plan = {"plan_version": VERSION, "phase": phase, "order": order}
+    if phase == "f0b":
+        rng = random.Random(F0B_SEED)
+        # 六种顺序各用至多一次。抽五种后，每个条件在各位置出现一或两次。
+        block_orders = sorted(permutations(F0B_NICE), key=lambda _: rng.random())[:F0B_BLOCKS]
+        # 区组内三个策略共用一个输入种子，区组间使用独立种子以便配对并降低顺序偏差。
+        seed_rng = random.Random(F0B_SEED ^ 0x5F0B)
+        block_seeds = [seed_rng.randrange(0, 2**31) for _ in range(F0B_BLOCKS)]
+        plan.update(seed=F0B_SEED, blocks=F0B_BLOCKS, default_nice=0, block_seeds=block_seeds)
+    for profile in profiles:
         baseline = read_json(ROOT / "configs" / f"k0-{profile}.json")
         if (baseline["workload"]["profile"] != profile or not baseline["frozen"]["workload"] or
                 baseline["strategy"]["kind"] != "default" or baseline["strategy"]["target_nice"] is not None or
                 baseline["execution"]["cpus"] != [0, 1, 2, 3]):
             raise ValueError(f"K0 {profile} 的冻结工作量、默认策略或 CPU 范围不符合 P1")
-        for block in range(1, 4):
-            if phase == "k3":
-                conditions = [(False, 0), (True, 0)]
+        if heavy_only and baseline["workload"]["update_period_ns"] != 20_000_000:
+            raise ValueError(f"{phase.upper()} 要求 K0 重档使用冻结的 50 Hz 更新频率")
+        for block in range(1, plan.get("blocks", 3) + 1):
+            if phase == "f0b":
+                conditions = [(name, True, 4) for name in block_orders[block - 1]]
+            elif phase == "k3":
+                conditions = [("off", False, 0), ("on", True, 0)]
                 if block % 2 == 0:
                     conditions.reverse()
             else:
-                workers = (0, 4, 8)
-                conditions = [(True, workers[(block - 1 + offset) % len(workers)]) for offset in range(len(workers))]
-            for position, (capture, workers) in enumerate(conditions, 1):
-                suffix = ("on" if capture else "off") if phase == "k3" else f"w{workers}"
-                config_id = f"{phase}-{profile}-{block}-{suffix}"
+                if phase == "f0a":
+                    conditions = [(name, True, 4) for name in ("default", "gui", "render")]
+                else:
+                    conditions = [(f"w{workers}", True, workers) for workers in (0, 4, 8)]
+                # 每种条件在三个区组各占一次首位、中间位和末位。
+                conditions = conditions[block - 1:] + conditions[:block - 1]
+            for position, (condition, capture, workers) in enumerate(conditions, 1):
+                config_id = f"{phase}-{profile}-{block}-{condition}"
                 path = f"configs/{config_id}.json"
                 config = copy.deepcopy(baseline)
                 config.update(run_id=config_id)
+                if phase == "f0b":
+                    config["workload"]["seed"] = block_seeds[block - 1]
                 config["measurement"] = {"start_at_ns": None, "warmup_ns": 2_000_000_000,
                                          "duration_ns": (20 if phase == "k3" else 30) * 1_000_000_000}
                 config["capture"]["scheduler"] = capture
                 config["competition"]["workers"] = workers
-                config["frozen"].update(targets=False, protocol=False)
-                order.append({"seq": len(order) + 1, "profile": profile, "block": block, "position": position,
-                              "scheduler": capture, "workers": workers, "config_id": config_id, "config": path})
+                entry = {"seq": len(order) + 1, "profile": profile, "block": block, "position": position,
+                         "scheduler": capture, "workers": workers, "config_id": config_id, "config": path}
+                config["frozen"].update(targets=fixed_protocol, protocol=fixed_protocol)
+                if fixed_protocol:
+                    strategy = config["strategy"]
+                    if condition != "default":
+                        if phase == "f0b":
+                            strategy.update(kind="fixed", target_roles=["render"], target_nice=F0B_NICE[condition])
+                        else:
+                            strategy.update(kind="fixed", target_roles=[condition], target_nice=-5)
+                    entry.update(condition=condition, target_roles=strategy["target_roles"],
+                                 target_nice=strategy["target_nice"])
+                order.append(entry)
                 configs[path] = config
-    return {"plan_version": VERSION, "phase": phase, "order": order}, configs
+    return plan, configs
 
 
 def materialize(batch, plan, configs):
@@ -157,6 +199,8 @@ def remaining_entries(path, plan):
 
 
 def execute(args, batch, plan, evidence):
+    if plan["phase"] == "f0b" and os.getpriority(os.PRIO_PROCESS, 0) != plan["default_nice"]:
+        raise ValueError("F0b 要求编排器以默认 nice 0 启动")
     with args.lock_file.open("a", encoding="utf-8") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -167,10 +211,11 @@ def execute(args, batch, plan, evidence):
         if args.demo_bin is not None:
             shared += ["--demo-bin", str(args.demo_bin.resolve())]
         receipt = batch / "execution.json"
-        invocation = {"argv_prefix": shared, "k3_pass_evidence": evidence, "lock_file": str(args.lock_file.resolve())}
+        invocation = {"argv_prefix": shared, **evidence, "lock_file": str(args.lock_file.resolve())}
         if args.resume:
             if read_json(receipt) != invocation:
-                raise ValueError("复跑必须使用原 runner 参数、客体锁和 K3 结论")
+                prerequisite = {"f0a": "K5 结论", "f0b": "K5 结论和 F0a 报告"}.get(plan["phase"], "K3 结论")
+                raise ValueError(f"复跑必须使用原 runner 参数、客体锁和 {prerequisite}")
             remaining, attempt = remaining_entries(history, plan)
         else:
             if any(path.exists() for path in (run_root, logs, history, receipt)):
@@ -218,7 +263,7 @@ def execute(args, batch, plan, evidence):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("phase", choices=("k3", "k4"))
+    parser.add_argument("phase", choices=("k3", "k4", "k5", "f0a", "f0b"))
     parser.add_argument("--output-root", type=Path, required=True, help="本次批次目录，可复用尚未执行的同一计划")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--plan-only", action="store_true", help="只写计划和配置，不获取客体锁、不启动 runner")
@@ -226,20 +271,45 @@ def main(argv=None):
     parser.add_argument("--runner", type=Path, default=ROOT / "bin/frametune-runner", help="runner Python 入口")
     parser.add_argument("--demo-bin", type=Path, help="传给 runner 的 demo 程序")
     parser.add_argument("--lock-file", type=Path, default=GUEST_LOCK, help="采样机的独占锁")
-    parser.add_argument("--k3-passed", type=Path, metavar="EVIDENCE", help="analyze.p1 生成的 K3 通过报告；实跑 K4 必填")
+    parser.add_argument("--k3-passed", type=Path, metavar="EVIDENCE", help="analyze.p1 生成的 K3 通过报告；实跑 K4、K5 必填")
+    parser.add_argument("--k5-passed", type=Path, metavar="EVIDENCE",
+                        help="analyze.submit_chain 生成的 K5 A-R 报告；F0a、F0b 实跑必填")
+    parser.add_argument("--f0a-report", type=Path, metavar="EVIDENCE",
+                        help="analyze.submit_chain 生成的完整 F0a 位置对照报告；F0b 实跑必填")
     args = parser.parse_args(argv)
     batch = args.output_root.resolve()
-    evidence = None
+    evidence = {"k3_pass_evidence": None} if args.phase == "k3" else {}
+    phase = {"f0a": "F0a", "f0b": "F0b"}.get(args.phase, args.phase.upper())
     try:
-        if args.phase == "k4" and not args.plan_only:
+        if args.phase in ("k4", "k5") and not args.plan_only:
             if args.k3_passed is None:
-                raise ValueError("K4 实跑要求操作者用 --k3-passed 指定已通过 K3 的结论文件")
-            path = args.k3_passed.resolve()
-            content = path.read_bytes()
-            report = json.loads(content)
+                raise ValueError(f"{phase} 实跑要求操作者用 --k3-passed 指定已通过 K3 的结论文件")
+            report, evidence["k3_pass_evidence"] = read_evidence(args.k3_passed)
             if not isinstance(report, dict) or report.get("phase") != "k3" or report.get("passed") is not True:
-                raise ValueError("K3 结论未通过，不能启动 K4")
-            evidence = {"path": str(path), "sha256": hashlib.sha256(content).hexdigest()}
+                raise ValueError(f"K3 结论未通过，不能启动 {phase}")
+        if args.phase in ("f0a", "f0b") and not args.plan_only:
+            if args.k5_passed is None:
+                raise ValueError(f"{phase} 实跑要求操作者用 --k5-passed 指定已通过 A-R 且选定 4 worker 的报告")
+            report, evidence["k5_pass_evidence"] = read_evidence(args.k5_passed)
+            if (not isinstance(report, dict) or report.get("phase") != "k5" or report.get("passed") is not True
+                    or type(report.get("selected_workers")) is not int or report["selected_workers"] != 4
+                    or report.get("issues")):
+                raise ValueError(f"K5 A-R 未通过或未选定 4 worker，不能启动 {phase}")
+        if args.phase == "f0b" and not args.plan_only:
+            if args.f0a_report is None:
+                raise ValueError("F0b 实跑要求用 --f0a-report 指定完整的 F0a 位置对照报告")
+            report, evidence["f0a_report_evidence"] = read_evidence(args.f0a_report)
+            if (not isinstance(report, dict) or report.get("phase") != "f0a" or report.get("issues") != []
+                    or not isinstance(report.get("runs"), dict) or len(report["runs"]) != 9
+                    or not isinstance(report.get("comparison"), list) or len(report["comparison"]) != 2):
+                raise ValueError("F0a 报告须无问题且含 9 轮和 2 项位置对照，不能启动 F0b")
+            run_pairs = {(row.get("block"), row.get("condition")) for row in report["runs"].values()
+                         if isinstance(row, dict) and row.get("issues") == []}
+            comparisons = {row.get("condition") for row in report["comparison"] if isinstance(row, dict)}
+            if (len(run_pairs) != 9 or {(block, condition) for block in (1, 2, 3)
+                                        for condition in ("default", "gui", "render")} != run_pairs
+                    or comparisons != {"gui", "render"}):
+                raise ValueError("F0a 报告的位置条件覆盖不完整，不能启动 F0b")
         plan, configs = build_plan(args.phase)
         if args.resume and not (batch / "plan.json").is_file():
             raise ValueError("找不到要复跑的原计划")

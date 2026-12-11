@@ -33,3 +33,5 @@ python -m unittest discover -s tests -p test_controller.py -v
 ```
 
 2026-12-11 在 openEuler ARM64 客体完成 15 项接口测试，并对本校验程序自行启动的子线程实测 `0 → -5 → 0`。正常退出、主动抛出异常后均读到恢复值；两次均留下 read/set/restore 事件。原始实测在 `runs/r1-20261211/n0-live.jsonl`。此验收未对 Qt 线程改 nice。
+
+R3 已在同一客体将该接口接入 runner，并在真实 Qt 渲染线程上核对了设置、回读和恢复的时机。见 [K5 与 R3 记录](../docs/k5-render-submit.md)。

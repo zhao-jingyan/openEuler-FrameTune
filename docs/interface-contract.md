@@ -1,6 +1,6 @@
 # S0：共享数据与模块接口 v1
 
-状态：S0 的联调契约，版本 `1.0.0`。实现入口是 [JSON Schema](../schemas/contract-v1.schema.json) 与 [校验器](../tools/validate_run.py)。模块的实现进度见[执行 DAG](execution-dag.md)。接口校验不等于实验关口通过。
+状态：现有测量/联调契约，版本 `1.0.0`。实现入口是 [JSON Schema](../schemas/contract-v1.schema.json) 与 [校验器](../tools/validate_run.py)。它是机制迁移的可复用基建，不等同于最终的服务 IPC 或调度控制 API。迁移工作见[执行 DAG](execution-dag.md)。
 
 ## 编码与兼容
 
@@ -93,7 +93,7 @@ summary.analysis_state 初始为 not_run，metrics=null，三个 eligibility 均
 
 | 资格 | 必要条件 |
 | --- | --- |
-| performance_comparison | measurement 来源、完整运行及分析、冻结三项完成、无丢失或未知量、无控制/恢复失败、无组件异常及 issues；最终实验关口仍需另行审查。 |
+| performance_comparison | measurement 来源、完整运行及分析、冻结三项完成、无丢失或未知量、无控制/恢复失败、无组件异常及 issues；性能比较资格仍需基于对应实现和实验方案审查。 |
 | request_latency | 分析完成、K1 关联已验证、应用事件完整。 |
 | scheduler_attribution | 分析完成、采集开启、K2 时钟验证区间覆盖采样窗口、调度与应用事件完整。 |
 
@@ -118,9 +118,9 @@ schema 中指标带有 `x-unit`。分析约定：阶段 p95/p99 使用入口落�
 worker 四个入口读取 DIR/config.json；配置无 start_at_ns 时等待握手，不能自行开始负载。runner 创建全新目录（存在则拒绝覆盖），写配置和初始 status，初始化空 summary，启动模块。stdout 只输出 lifecycle JSONL（ready/drained/done/error），stderr 用于诊断，stdin 接收每行一条 command JSON；消息定义均在 schema。runner 的常规 stdout 可输出最终目录，不能混入 worker 协议。
 
 1. collector 配好采集但尚不计正式窗口；background 创建 worker 并等待；demo 初始化并输出实际 Qt/后端/render loop 和线程身份。各进程向 runner 发送 ready。若 render 线程需要首帧才出现，可在 ready 前执行初始化帧；不计入重放序列和实验窗口。
-2. runner 汇总身份。fixed 策略只在关口 A 之后运行：启动 controller，根据注册身份完成设置、回读，controller 此后才发送 ready；default 不启动 controller。各模块完成就绪后才允许开始。
+2. runner 汇总身份。通过 A-R 且冻结目标与协议后，在 fixed 策略中由 runner 调用进程内的 `FixedNice`，根据登记身份完成设置和回读，并记下 controller 的 ready。各模块就绪后才开始采样。
 3. runner 选择留有启动余量的共同 start_at_ns，原子更新 config，将 command=start/start_at_ns 广播给所有启用 worker。worker 不得早于该时刻执行正式重放或竞争任务；共同 start_at_ns 已错过则报错终止，不能各自平移起点。start 消息与最终 config 必须一致。
-4. 预热加采样窗口结束后，demo 停止新更新、排空当前帧记录并输出 drained，保持线程存活等待 stop；background 输出最后区间并结束。runner 收到 drained 后通知 controller stop 并等待恢复，再通知 demo stop 退出，最后停止 collector 并汇总丢事件。停止 drain 时间不属于采样窗口。
+4. 预热加采样窗口结束后，demo 停止新更新、排空当前帧记录并输出 drained，保持线程存活等待 stop；background 输出最后区间并结束。runner 收到 drained 后调用 `FixedNice` 恢复原值，再通知 demo stop 退出，最后停止 collector 并汇总丢事件。停止 drain 时间不属于采样窗口。
 5. worker 导出完成输出 done；异常输出 error 并以非零码退出。runner 等待退出、生成 metadata/status 与原始文件，调用分析和校验。分析失败保留原始运行，summary 标 failed；不能把分析失败伪装成没有慢帧。
 
 stop 的 start_at_ns=null。SIGINT/SIGTERM 或 stdin 关闭均触发停止和恢复；清理完成前不输出 done。普通退出清理不能代替未来动态服务的异常恢复设计。stdout ready/error 的 details 包含模块事实与具体错误，runner 按模块写入正式 metadata/status；threads 仅在报告身份时非空。

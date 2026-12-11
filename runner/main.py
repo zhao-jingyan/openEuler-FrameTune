@@ -1,7 +1,7 @@
-"""在 Linux 上编排默认策略的 Qt 实验。"""
+"""在 Linux 上编排默认和固定策略的 Qt 实验。"""
 
 import argparse
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import csv
 import json
 import os
@@ -15,6 +15,7 @@ import sys
 import time
 import uuid
 
+from controller import ControlError, FixedNice
 from tools.validate_run import SCHEMA_PATH, _check_schema, _read_json, _reject_constant, _unique_object, validate_run
 
 ROOT = SCHEMA_PATH.parent.parent
@@ -267,6 +268,46 @@ def update_capture(metadata, status, message, schema):
     status["issues"].extend(issue for issue in issues if issue not in status["issues"])
 
 
+@contextmanager
+def fixed_control(folder, config, metadata, demo_pid, log, status):
+    strategy = config["strategy"]
+    if strategy["kind"] == "default":
+        yield
+        return
+
+    if len({thread["tid"] for thread in metadata["threads"]}) != 2:
+        raise RunError("固定策略需要独立的 GUI 和渲染线程", 4)
+    base = {key: config[key] for key in ("schema_version", "run_id")}
+    control = FixedNice(run_id=base["run_id"], boot_id=metadata["environment"]["boot_id"], demo_pid=demo_pid,
+                        threads=metadata["threads"], target_roles=strategy["target_roles"],
+                        target_nice=strategy["target_nice"])
+
+    def record(event, details):
+        row = dict(base, module="controller", event=event, timestamp_ns=monotonic_ns(), pid=os.getpid(),
+                   details=details, threads=[])
+        log.write((json.dumps(row, ensure_ascii=False) + "\n").encode())
+        log.flush()
+
+    started = time.process_time_ns()
+    status["exit_codes"]["controller"] = 5
+    try:
+        with control:
+            record("ready", {"target_roles": strategy["target_roles"], "target_nice": strategy["target_nice"]})
+            cpu_ns = time.process_time_ns() - started
+            yield
+            started = time.process_time_ns()
+        record("done", {"cpu_time_ns": cpu_ns + time.process_time_ns() - started})
+        status["exit_codes"]["controller"] = 0
+    except ControlError as error:
+        record("error", {"reason": str(error)})
+        code = error.failure.code if isinstance(error.failure, RunError) else 5
+        raise RunError(str(error), code) from error
+    finally:
+        # 此处 demo 仍存活，异常路径也已尝试恢复并保留逐次调用。
+        control.write_events(folder)
+        status["lost_events"]["control"] = 0
+
+
 def run(args, config, schema, cpus):
     folder = args.output_root.resolve() / config["run_id"]
     folder.mkdir(parents=True, mode=0o700, exist_ok=False)
@@ -276,7 +317,7 @@ def run(args, config, schema, cpus):
     with_capture = config["capture"]["scheduler"]
     status = dict(base, state="created", reason=None, started_ns=None, ended_ns=None,
                   exit_codes=dict.fromkeys(("demo", "collector", "controller", "background")),
-                  lost_events={"app": None, "scheduler": None if with_capture else 0, "control": 0,
+                  lost_events={"app": None, "scheduler": None if with_capture else 0, "control": None if config["strategy"]["kind"] == "fixed" else 0,
                                "background": None if with_background else 0}, issues=[])
     write_json(folder / "config.json", config)
     write_json(folder / "status.json", status)
@@ -325,23 +366,24 @@ def run(args, config, schema, cpus):
                 metadata["provenance"]["component_versions"]["collector"] = capture_ready["schema_version"]
             validate(metadata, "metadata", schema)
             write_json(folder / "metadata.json", metadata)
-            start = monotonic_ns() + 500_000_000
-            measurement = config["measurement"]
-            window = measurement["warmup_ns"] + measurement["duration_ns"]
-            if start + window > MAX_NS:
-                raise RunError("计划时间超出 64 位范围", 2)
-            measurement["start_at_ns"] = start
-            write_json(folder / "config.json", config)
-            status.update(state="running", started_ns=start)
-            write_json(folder / "status.json", status)
-            if collector:
-                collector.send("start", start)
-            for name, worker in workers.items():
-                if name != "collector":
-                    worker.send("start", start)
-            drained = demo.expect("drained", (start + window) / 1e9 + 10)
-            if drained["timestamp_ns"] < start + window:
-                raise RunError("demo 在窗口结束前报告 drained")
+            with fixed_control(folder, config, metadata, demo.process.pid, log, status):
+                start = monotonic_ns() + 500_000_000
+                measurement = config["measurement"]
+                window = measurement["warmup_ns"] + measurement["duration_ns"]
+                if start + window > MAX_NS:
+                    raise RunError("计划时间超出 64 位范围", 2)
+                measurement["start_at_ns"] = start
+                write_json(folder / "config.json", config)
+                status.update(state="running", started_ns=start)
+                write_json(folder / "status.json", status)
+                if collector:
+                    collector.send("start", start)
+                for name, worker in workers.items():
+                    if name != "collector":
+                        worker.send("start", start)
+                drained = demo.expect("drained", (start + window) / 1e9 + 10)
+                if drained["timestamp_ns"] < start + window:
+                    raise RunError("demo 在窗口结束前报告 drained")
             demo.send("stop")
             done = demo.finish()
             verify_demo_done(ready, done)
@@ -409,7 +451,7 @@ def run(args, config, schema, cpus):
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(prog="frametune-runner", description="编排 Linux 上的默认策略 Qt 实验")
+    parser = argparse.ArgumentParser(prog="frametune-runner", description="编排 Linux 上的默认和固定策略 Qt 实验")
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION} (contract {VERSION})")
     parser.add_argument("--config", type=Path, required=True)
     parser.add_argument("--output-root", type=Path, required=True)
@@ -424,12 +466,13 @@ def main(argv=None):
         schema = _read_json(SCHEMA_PATH)
         config = _read_json(args.config)
         validate(config, "config", schema, 2)
-        if (config["strategy"]["kind"] != "default" or
-                config["data_origin"] != "measurement" or
+        if (config["data_origin"] != "measurement" or
                 config["measurement"]["start_at_ns"] is not None or
                 config["workload"]["profile"] not in ("light", "heavy") or
                 config["workload"]["scene_id"] != "waveform-v1"):
-            raise RunError("仅支持 measurement、default 且起点为 null 的 waveform-v1 轻/重档", 2)
+            raise RunError("仅支持 measurement 且起点为 null 的 waveform-v1 轻/重档", 2)
+        if config["strategy"]["kind"] == "fixed" and not all(config["frozen"].values()):
+            raise RunError("固定策略要求工作量、目标和实验协议已冻结", 2)
         config["run_id"] = f'{config["run_id"][:64]}-{uuid.uuid4().hex[:12]}'
         cpus = set(config["execution"]["cpus"])
         if not cpus <= os.sched_getaffinity(0):
@@ -453,8 +496,14 @@ def main(argv=None):
         print(exc, file=sys.stderr)
         return exc.code if isinstance(exc, RunError) else 2
 
+    received_signal = False
+
     def interrupted(signum, _frame):
-        raise RunError(f"收到信号 {signum}", 128 + signum)
+        nonlocal received_signal
+        # 首次中断触发清理，后续信号不打断正在执行的恢复。
+        if not received_signal:
+            received_signal = True
+            raise RunError(f"收到信号 {signum}", 128 + signum)
 
     previous = {sig: signal.signal(sig, interrupted) for sig in (signal.SIGINT, signal.SIGTERM)}
     try:

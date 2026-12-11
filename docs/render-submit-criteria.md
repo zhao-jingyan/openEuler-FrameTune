@@ -28,6 +28,28 @@
 
 若 8 worker 通过，用 8 worker 做后续固定实验；只有 4 worker 通过则用 4 worker。两档数据均有效但都未过线时停止；资料无效时先修复并按原条件复跑。结果只覆盖本场景、采样时的调度分组和 Qt 提交端点。
 
+采样机和分析机分别使用以下入口。批次编排器负责独占锁，并在第一轮前保存计划和配置。把完整批次目录拷回分析机后再生成报告。
+
+```bash
+# 在已经配置好显示、采集权限和 K3 追踪的客体上执行
+python -m tools.run_p1 k5 --output-root runs/k5 --k3-passed runs/k3/report.json
+
+# 在分析机上按原始记录逐轮核验，保留判定与每轮尾部明细
+python -m analyze.submit_chain --batch runs/k5 > runs/k5/report.json
+```
+
+分析退出码 `0` 表示通过，`1` 表示数据有效但未过线，`2` 表示资料不足或核验失败。报告按竞争档保留三个配对差值、门槛和选用档位。用 `--run-dir` 可单独诊断历史轮次。
+
+F0a 已完成默认、仅 GUI 与仅渲染 `−5` 的位置对照，九轮结果见[K5 实测记录](k5-render-submit.md)。F0b 五区组有效完成；`−10` 档未达到 B 的 p99 门槛，项目已依规则停止动态策略后继。F0b 使用五个新区组，在每个区组比较默认、仅渲染 `−5` 和 `−10`；区组种子和顺序写入计划，各区组内三策略使用同一个工作量种子。F0b 启动前须验证 A-R 报告选定 4 worker、F0a 九轮完整且无核验问题。独立生成报告：
+
+```bash
+python -m tools.run_p1 f0b --output-root runs/f0b --plan-only
+python -m tools.run_p1 f0b --output-root runs/f0b \
+  --k5-passed runs/k5-20261211/report.json \
+  --f0a-report runs/f0a/report.json
+python -m analyze.submit_chain --fixed-batch runs/f0b > runs/f0b/report.json
+```
+
 ## 固定策略与关口 B：验证能不能改善
 
 A-R 放行后，T0 冻结正式策略只控制登记的 `render` TID，`gui` 保留为位置对照。R3 在 demo 就绪后核验身份、设置并回读，采样前失败即停；窗口结束并排空后先恢复优先级再让 demo 退出。维持与 K5 相同的工作量、采集、CPU 和组调度布局；不要给任一实验组额外的 CPU 或不同的启动会话布局。
