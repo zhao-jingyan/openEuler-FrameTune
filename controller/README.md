@@ -1,6 +1,6 @@
 # N0 固定 nice 控制
 
-通过关口 A 且 T0 冻结目标角色后，R3 可在 Linux 上对本轮由 runner 直接启动、已登记且仍存活的 demo 线程使用 `FixedNice`。输入使用本轮 `run_id`、启动 ID `boot_id`、runner 启动的 demo PID、经 S0 校验的 ready 线程登记、冻结的 `target_roles` 和固定的 `target_nice`。nice 接受 `[-20, 19]` 内的整数。默认策略不进入这个控制作用域。
+通过关口 A-R 且 T0 冻结目标角色后，R3 可在 Linux 上对本轮由 runner 直接启动、已登记且仍存活的 demo 线程使用 `FixedNice`。输入使用本轮 `run_id`、启动 ID `boot_id`、runner 启动的 demo PID、经 S0 校验的 ready 线程登记、冻结的 `target_roles` 和固定的 `target_nice`。nice 接受 `[-20, 19]` 内的整数。默认策略不进入这个控制作用域。
 
 `FixedNice` 是进程内接口。Linux 后端要求目标是调用进程的直接子进程中的线程。每次读取、设置和恢复都会通过 `/proc/<pid>/task/<tid>/stat` 核验启动 ID、所属进程、父进程、TID 和 starttime，并在每次 nice 系统调用前后核验线程身份。调用者须在恢复完成前保持 demo 存活。Linux 的 nice 调用仍以数字 TID 寻址，身份核验和系统调用之间存在竞态窗口。
 
