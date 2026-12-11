@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from itertools import permutations
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 GUEST_LOCK = Path("/tmp/frametune-guest-experiment.lock")
 PROFILES = ("light", "heavy")
 VERSION = 1
@@ -271,11 +271,12 @@ def main(argv=None):
     parser.add_argument("--runner", type=Path, default=ROOT / "bin/frametune-runner", help="runner Python 入口")
     parser.add_argument("--demo-bin", type=Path, help="传给 runner 的 demo 程序")
     parser.add_argument("--lock-file", type=Path, default=GUEST_LOCK, help="采样机的独占锁")
-    parser.add_argument("--k3-passed", type=Path, metavar="EVIDENCE", help="analyze.p1 生成的 K3 通过报告；实跑 K4、K5 必填")
+    parser.add_argument("--k3-passed", type=Path, metavar="EVIDENCE",
+                        help="experiments.analysis.p1 生成的 K3 通过报告；实跑 K4、K5 必填")
     parser.add_argument("--k5-passed", type=Path, metavar="EVIDENCE",
-                        help="analyze.submit_chain 生成的 K5 A-R 报告；F0a、F0b 实跑必填")
+                        help="experiments.analysis.submit_chain 生成的 K5 A-R 报告；F0a、F0b 实跑必填")
     parser.add_argument("--f0a-report", type=Path, metavar="EVIDENCE",
-                        help="analyze.submit_chain 生成的完整 F0a 位置对照报告；F0b 实跑必填")
+                        help="experiments.analysis.submit_chain 生成的完整 F0a 位置对照报告；F0b 实跑必填")
     args = parser.parse_args(argv)
     batch = args.output_root.resolve()
     evidence = {"k3_pass_evidence": None} if args.phase == "k3" else {}

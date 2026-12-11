@@ -2,7 +2,7 @@
 
 import unittest
 
-from analyze.p1 import compare_k3, compare_k4
+from experiments.analysis.p1 import compare_k3, compare_k4
 
 
 class P1Gates(unittest.TestCase):

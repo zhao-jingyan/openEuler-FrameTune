@@ -16,15 +16,16 @@
 
 | 模块 | 可复用能力 | 当前边界 |
 | --- | --- | --- |
-| `demo/` | 可重放 Qt Quick 场景、轻重负载、线程登记、阶段/提交事件 | 实验场景，尚未接入迁移服务 |
+| `src/frametune/` | 机制实现代码的唯一归属位置 | 已预留目录，迁移实现尚未开始 |
+| `experiments/` | K3–K5/F0 专项批次和判定脚本 | 已与实现包分离 |
+| `demo/` | 可重放 Qt Quick 场景、轻重负载、线程登记、阶段/提交事件 | 实验客户端，尚未接入迁移服务 |
 | `schemas/`、`tools/validate_run.py` | 事件契约、运行目录关联与完整性校验 | 测量契约，不是最终 IPC/API |
 | `collector/` | tracefs 调度采集、标记、原始轨迹与丢失核验 | 需扩展新控制面和线程组状态观测 |
-| `controller/` | 线程身份核验、nice 控制、失败处理和恢复 | 只有固定 nice 后端，没有 RTG 类线程组实现 |
-| `runner/`、`tools/` | 场景运行、后台竞争、配置和批次编排 | 以实验进程为中心，尚无常驻策略服务 |
-| `analyze/` | 阶段、提交链、调度等待和后台吞吐分析 | 指标主要围绕现有 Qt 场景 |
+| `controller/` | 线程身份核验、nice 控制、失败处理和恢复 | 旧实验基线控制，不是机制实现；没有 RTG 类线程组实现 |
+| `runner/`、`collector/`、`analyze/`、`tools/` | 运行编排、调度采集、通用统计与数据校验 | 验证基础设施，不是机制实现 |
 | `docs/`、`runs/` | openEuler 客体经验、重复实验及边界证据 | 不代表迁移机制已经实现 |
 
-完整清单和机制缺口见[机制迁移基线](docs/implementation-baseline.md)。现有 K5/F0 结果只评价当时冻结的场景与固定 nice 路径；`−10` 的提交 p99 改善中位数为 9.48%，低于当时设定的 10% 门槛。结果记录在[K5、F0a、F0b 实测](docs/k5-render-submit.md)，不作为新机制实现的准入条件。
+完整清单和机制缺口见[机制迁移基线](docs/implementation-baseline.md)。代码职责与依赖方向见[代码边界](docs/code-boundaries.md)。现有 K5/F0 结果只评价当时冻结的场景与固定 nice 路径；`−10` 的提交 p99 改善中位数为 9.48%，低于当时设定的 10% 门槛。结果记录在[K5、F0a、F0b 实测](docs/k5-render-submit.md)，不作为新机制实现的准入条件。
 
 ## 开发与验证
 
@@ -49,6 +50,7 @@ run_dir=$(.venv/bin/python -m runner --config configs/e1-light.json --output-roo
 ## 仓库文档
 
 - [机制迁移基线](docs/implementation-baseline.md)：已有基建、机制职责和待实现缺口。
+- [代码边界](docs/code-boundaries.md)：实现、实验、测试的目录职责与依赖方向。
 - [TODO](TODO.md)：迁移任务清单。
 - [迁移 DAG](docs/execution-dag.md)：依赖关系、并行工作包与完成定义。
 - [迁移实现验证方案](docs/experiment-plan.md)：功能、生命周期、端到端和收益验证。

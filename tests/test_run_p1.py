@@ -15,7 +15,7 @@ from pathlib import Path
 from tools.validate_run import _check_schema
 
 ROOT = Path(__file__).resolve().parents[1]
-ENTRY = ROOT / "tools/run_p1.py"
+ENTRY = ROOT / "experiments/batches/run_p1.py"
 SCHEMA = json.loads((ROOT / "schemas/contract-v1.schema.json").read_text())
 
 FAKE_RUNNER = '''

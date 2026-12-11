@@ -7,13 +7,13 @@ from pathlib import Path
 from statistics import median
 import sys
 
-from tools.run_p1 import build_plan
+from experiments.batches.run_p1 import build_plan
 from tools.validate_run import _read_json, validate_run
 
-from .alignment import verify_parsed_alignment
-from .main import analyze_parsed
-from .phases import COLUMNS, phases_parsed
-from .revisions import audit_parsed
+from analyze.alignment import verify_parsed_alignment
+from analyze.main import analyze_parsed
+from analyze.phases import COLUMNS, phases_parsed
+from analyze.revisions import audit_parsed
 
 
 FLAGS = {

@@ -7,4 +7,4 @@
 - **K4 竞争。** 对每档工作量，以 0、4、8 个后台 worker 在 CPU 0–3 上做 3 个区组，每组各条件 30 秒，2 秒预热，循环轮换各条件顺序；全程使用已经通过 K3 的同一采集配置。记录各 worker 和应用共享的 CPU、cgroup、autogroup、后端与实际完成任务数。以每轮阶段 p99 为主指标，以 GUI 阶段内可运行等待为归因证据。
 - **关口 A。** K1、K2、K3 必须已验收。重档的至少一个竞争条件，相对于区组内无竞争组，在 3 个区组中均增加阶段 p99，且中位增量至少为 `max(无竞争 p99 中位数的 10%, 0.5 ms)`。对每轮阶段耗时尾部 1%（至少一条），分解 GUI 阶段内运行、可运行等待和阻塞，三个区组均须看到竞争组的尾部等待中位数增加，且其增量中位数至少为阶段 p99 增量的 25%。未满足则整理有效负面或未决证据；若采集或数据无效，先修复测量并复跑再判。结论只覆盖记录的客体和应用回调，不推断真实显示时延。
 
-在已准备的客体上运行 `python -m tools.run_p1 k3 --output-root runs/k3`。脚本自身获取独占锁，已完成批次的 `plan.json`、`runs.jsonl` 和 `runs/` 可拷回分析机执行 `python -m analyze.p1 --batch runs/k3 --prepare > runs/k3-result.json`。结果中的 `comparison` 保留每个区组差值和阈值。只有 K3 通过后才把其结论作为 `--k3-passed` 传给 K4 批次。
+在已准备的客体上运行 `python -m experiments.batches.run_p1 k3 --output-root runs/k3`。脚本自身获取独占锁，已完成批次的 `plan.json`、`runs.jsonl` 和 `runs/` 可拷回分析机执行 `python -m experiments.analysis.p1 --batch runs/k3 --prepare > runs/k3-result.json`。结果中的 `comparison` 保留每个区组差值和阈值。只有 K3 通过后才把其结论作为 `--k3-passed` 传给 K4 批次。

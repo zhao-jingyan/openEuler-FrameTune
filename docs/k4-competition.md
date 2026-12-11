@@ -53,7 +53,7 @@ openEuler 24.03 LTS SP3 ARM64 Parallels 客体，内核 `6.6.0-132.0.0.111.oe240
 宿主机和客体均保留 `runs/k4-20261211/`，包含运行配置、K3 通过报告的引用、录制日志和原始事件。宿主机另保留各轮时钟核验、`phases.csv` 与批次 `report.json`，批次报告 SHA-256 为 `15878c2addb20ce334091f19ac7e95bc8e4af45bdb303aad4eb34b4351e95107`。在离线副本上复核：
 
 ```bash
-python -m analyze.p1 --batch runs/k4-20261211 --prepare > /tmp/frametune-k4-report.json
+python -m experiments.analysis.p1 --batch runs/k4-20261211 --prepare > /tmp/frametune-k4-report.json
 ```
 
 退出码 `1` 表示有效数据未通过判据，`2` 表示资料或核验出错。此批重算退出码为 `1`，报告字节一致。

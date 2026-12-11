@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from contextlib import redirect_stderr
 
-from analyze.submit_chain import compare, compare_fixed, main, measure_window, submit_metrics
+from experiments.analysis.submit_chain import compare, compare_fixed, main, measure_window, submit_metrics
 
 
 class SubmitChainTests(unittest.TestCase):

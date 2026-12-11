@@ -9,13 +9,13 @@ from pathlib import Path
 from statistics import mean, median
 import sys
 
-from tools.run_p1 import build_plan, remaining_entries
+from experiments.batches.run_p1 import build_plan, remaining_entries
 from tools.validate_run import _read_json, validate_run
 
-from .alignment import verify_parsed_alignment
-from .main import calculate, quantile
-from .p1 import groups
-from .revisions import FRAME_ORDER, audit_parsed
+from analyze.alignment import verify_parsed_alignment
+from analyze.main import calculate, quantile
+from analyze.revisions import FRAME_ORDER, audit_parsed
+from experiments.analysis.p1 import groups
 
 
 VERSION = 1

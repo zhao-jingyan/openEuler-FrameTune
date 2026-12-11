@@ -32,10 +32,10 @@
 
 ```bash
 # 在已经配置好显示、采集权限和 K3 追踪的客体上执行
-python -m tools.run_p1 k5 --output-root runs/k5 --k3-passed runs/k3/report.json
+python -m experiments.batches.run_p1 k5 --output-root runs/k5 --k3-passed runs/k3/report.json
 
 # 在分析机上按原始记录逐轮核验，保留判定与每轮尾部明细
-python -m analyze.submit_chain --batch runs/k5 > runs/k5/report.json
+python -m experiments.analysis.submit_chain --batch runs/k5 > runs/k5/report.json
 ```
 
 分析退出码 `0` 表示通过，`1` 表示数据有效但未过线，`2` 表示资料不足或核验失败。报告按竞争档保留三个配对差值、门槛和选用档位。用 `--run-dir` 可单独诊断历史轮次。
@@ -43,11 +43,11 @@ python -m analyze.submit_chain --batch runs/k5 > runs/k5/report.json
 F0a 已完成默认、仅 GUI 与仅渲染 `−5` 的位置对照，九轮结果见[K5 实测记录](k5-render-submit.md)。F0b 五区组有效完成；`−10` 档未达到 B 的 p99 门槛，项目已依规则停止动态策略后继。F0b 使用五个新区组，在每个区组比较默认、仅渲染 `−5` 和 `−10`；区组种子和顺序写入计划，各区组内三策略使用同一个工作量种子。F0b 启动前须验证 A-R 报告选定 4 worker、F0a 九轮完整且无核验问题。独立生成报告：
 
 ```bash
-python -m tools.run_p1 f0b --output-root runs/f0b --plan-only
-python -m tools.run_p1 f0b --output-root runs/f0b \
+python -m experiments.batches.run_p1 f0b --output-root runs/f0b --plan-only
+python -m experiments.batches.run_p1 f0b --output-root runs/f0b \
   --k5-passed runs/k5-20261211/report.json \
   --f0a-report runs/f0a/report.json
-python -m analyze.submit_chain --fixed-batch runs/f0b > runs/f0b/report.json
+python -m experiments.analysis.submit_chain --fixed-batch runs/f0b > runs/f0b/report.json
 ```
 
 ## 固定策略与关口 B：验证能不能改善
