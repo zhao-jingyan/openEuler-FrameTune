@@ -1,0 +1,483 @@
+{
+  "comparison": {
+    "stage_p95_ns": {
+      "default_median": 660605,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "stage_p99_ns": {
+      "default_median": 821235,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "request_to_submit_p95_ns": {
+      "default_median": 29662676,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "request_to_submit_p99_ns": {
+      "default_median": 40760955,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "submit_interval_p95_ns": {
+      "default_median": 24011241,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "submit_interval_p99_ns": {
+      "default_median": 27960510,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "update_late_count": {
+      "default_median": 180,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "update_skipped_count": {
+      "default_median": 0,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "background_tasks_per_s": {
+      "default_median": 50828.0,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_requested_count": {
+      "default_median": 180,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_submitted_count": {
+      "default_median": 178,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_on_time_count": {
+      "default_median": 12,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_on_time_ratio": {
+      "default_median": 0.06666666666666667,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_deadline_miss_count": {
+      "default_median": 168,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_late_1_period_count": {
+      "default_median": 151,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_late_2_period_count": {
+      "default_median": 8,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_late_3plus_period_count": {
+      "default_median": 1,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_unsubmitted_count": {
+      "default_median": 2,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_lateness_p95_ns": {
+      "default_median": 19072421,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_lateness_p99_ns": {
+      "default_median": 27629917,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    },
+    "frame_max_consecutive_miss": {
+      "default_median": 54,
+      "controlled_median": null,
+      "paired_deltas": [],
+      "median_paired_delta": null
+    }
+  },
+  "records": [
+    {
+      "condition": "default",
+      "repetition": 1,
+      "run_dir": "/home/frametune/frametune-results/phase-a-S2-clean-20261212/continuous-4/runs/mechanism-default-r1-56e8d1376ec1",
+      "metrics": {
+        "stage_p95_ns": 757557,
+        "stage_p99_ns": 889184,
+        "request_to_submit_p95_ns": 22738490,
+        "request_to_submit_p99_ns": 25668215,
+        "submit_interval_p95_ns": 24006848,
+        "submit_interval_p99_ns": 27064159,
+        "update_late_count": 180,
+        "update_skipped_count": 0,
+        "background_tasks_per_s": 54037.0,
+        "frame_requested_count": 180,
+        "frame_submitted_count": 180,
+        "frame_on_time_count": 29,
+        "frame_on_time_ratio": 0.16111111111111112,
+        "frame_deadline_miss_count": 151,
+        "frame_deadline_miss_rate": 0.8388888888888889,
+        "frame_unsubmitted_rate": 0.0,
+        "frame_late_2plus_rate": 0.0,
+        "frame_late_1_period_count": 151,
+        "frame_late_2_period_count": 0,
+        "frame_late_3plus_period_count": 0,
+        "frame_unsubmitted_count": 0,
+        "frame_lateness_p95_ns": 8488788,
+        "frame_lateness_p99_ns": 12433013,
+        "frame_max_consecutive_miss": 31
+      },
+      "eligibility": {
+        "performance_comparison": true,
+        "request_latency": true,
+        "scheduler_attribution": false,
+        "reasons": [
+          "scheduler_disabled"
+        ]
+      }
+    },
+    {
+      "condition": "default",
+      "repetition": 2,
+      "run_dir": "/home/frametune/frametune-results/phase-a-S2-clean-20261212/continuous-4/runs/mechanism-default-r2-e0a028ec4be6",
+      "metrics": {
+        "stage_p95_ns": 678305,
+        "stage_p99_ns": 754056,
+        "request_to_submit_p95_ns": 22095561,
+        "request_to_submit_p99_ns": 28099679,
+        "submit_interval_p95_ns": 22884452,
+        "submit_interval_p99_ns": 27980677,
+        "update_late_count": 180,
+        "update_skipped_count": 0,
+        "background_tasks_per_s": 52035.0,
+        "frame_requested_count": 180,
+        "frame_submitted_count": 180,
+        "frame_on_time_count": 12,
+        "frame_on_time_ratio": 0.06666666666666667,
+        "frame_deadline_miss_count": 168,
+        "frame_deadline_miss_rate": 0.9333333333333333,
+        "frame_unsubmitted_rate": 0.0,
+        "frame_late_2plus_rate": 0.0,
+        "frame_late_1_period_count": 168,
+        "frame_late_2_period_count": 0,
+        "frame_late_3plus_period_count": 0,
+        "frame_unsubmitted_count": 0,
+        "frame_lateness_p95_ns": 8299922,
+        "frame_lateness_p99_ns": 15613376,
+        "frame_max_consecutive_miss": 33
+      },
+      "eligibility": {
+        "performance_comparison": true,
+        "request_latency": true,
+        "scheduler_attribution": false,
+        "reasons": [
+          "scheduler_disabled"
+        ]
+      }
+    },
+    {
+      "condition": "default",
+      "repetition": 3,
+      "run_dir": "/home/frametune/frametune-results/phase-a-S2-clean-20261212/continuous-4/runs/mechanism-default-r3-a7b067646179",
+      "metrics": {
+        "stage_p95_ns": 623804,
+        "stage_p99_ns": 864892,
+        "request_to_submit_p95_ns": 41808950,
+        "request_to_submit_p99_ns": 45821779,
+        "submit_interval_p95_ns": 24013682,
+        "submit_interval_p99_ns": 27960510,
+        "update_late_count": 178,
+        "update_skipped_count": 2,
+        "background_tasks_per_s": 51028.666666666664,
+        "frame_requested_count": 178,
+        "frame_submitted_count": 168,
+        "frame_on_time_count": 8,
+        "frame_on_time_ratio": 0.0449438202247191,
+        "frame_deadline_miss_count": 170,
+        "frame_deadline_miss_rate": 0.9550561797752809,
+        "frame_unsubmitted_rate": 0.056179775280898875,
+        "frame_late_2plus_rate": 0.21910112359550563,
+        "frame_late_1_period_count": 121,
+        "frame_late_2_period_count": 32,
+        "frame_late_3plus_period_count": 7,
+        "frame_unsubmitted_count": 10,
+        "frame_lateness_p95_ns": 31983668,
+        "frame_lateness_p99_ns": 39304849,
+        "frame_max_consecutive_miss": 63
+      },
+      "eligibility": {
+        "performance_comparison": true,
+        "request_latency": true,
+        "scheduler_attribution": false,
+        "reasons": [
+          "scheduler_disabled"
+        ]
+      }
+    },
+    {
+      "condition": "default",
+      "repetition": 4,
+      "run_dir": "/home/frametune/frametune-results/phase-a-S2-clean-20261212/continuous-4/runs/mechanism-default-r4-5fca9a4117f8",
+      "metrics": {
+        "stage_p95_ns": 680847,
+        "stage_p99_ns": 830933,
+        "request_to_submit_p95_ns": 29352495,
+        "request_to_submit_p99_ns": 37874455,
+        "submit_interval_p95_ns": 24009432,
+        "submit_interval_p99_ns": 27993427,
+        "update_late_count": 180,
+        "update_skipped_count": 0,
+        "background_tasks_per_s": 50154.0,
+        "frame_requested_count": 180,
+        "frame_submitted_count": 179,
+        "frame_on_time_count": 10,
+        "frame_on_time_ratio": 0.05555555555555555,
+        "frame_deadline_miss_count": 170,
+        "frame_deadline_miss_rate": 0.9444444444444444,
+        "frame_unsubmitted_rate": 0.005555555555555556,
+        "frame_late_2plus_rate": 0.05,
+        "frame_late_1_period_count": 160,
+        "frame_late_2_period_count": 8,
+        "frame_late_3plus_period_count": 1,
+        "frame_unsubmitted_count": 1,
+        "frame_lateness_p95_ns": 19072421,
+        "frame_lateness_p99_ns": 27629917,
+        "frame_max_consecutive_miss": 46
+      },
+      "eligibility": {
+        "performance_comparison": true,
+        "request_latency": true,
+        "scheduler_attribution": false,
+        "reasons": [
+          "scheduler_disabled"
+        ]
+      }
+    },
+    {
+      "condition": "default",
+      "repetition": 5,
+      "run_dir": "/home/frametune/frametune-results/phase-a-S2-clean-20261212/continuous-4/runs/mechanism-default-r5-e11b0b8c855b",
+      "metrics": {
+        "stage_p95_ns": 652022,
+        "stage_p99_ns": 810641,
+        "request_to_submit_p95_ns": 25008607,
+        "request_to_submit_p99_ns": 26786333,
+        "submit_interval_p95_ns": 23618770,
+        "submit_interval_p99_ns": 24087744,
+        "update_late_count": 180,
+        "update_skipped_count": 0,
+        "background_tasks_per_s": 50828.0,
+        "frame_requested_count": 180,
+        "frame_submitted_count": 180,
+        "frame_on_time_count": 8,
+        "frame_on_time_ratio": 0.044444444444444446,
+        "frame_deadline_miss_count": 172,
+        "frame_deadline_miss_rate": 0.9555555555555556,
+        "frame_unsubmitted_rate": 0.0,
+        "frame_late_2plus_rate": 0.0,
+        "frame_late_1_period_count": 172,
+        "frame_late_2_period_count": 0,
+        "frame_late_3plus_period_count": 0,
+        "frame_unsubmitted_count": 0,
+        "frame_lateness_p95_ns": 10767895,
+        "frame_lateness_p99_ns": 12861782,
+        "frame_max_consecutive_miss": 60
+      },
+      "eligibility": {
+        "performance_comparison": true,
+        "request_latency": true,
+        "scheduler_attribution": false,
+        "reasons": [
+          "scheduler_disabled"
+        ]
+      }
+    },
+    {
+      "condition": "default",
+      "repetition": 6,
+      "run_dir": "/home/frametune/frametune-results/phase-a-S2-clean-20261212/continuous-4/runs/mechanism-default-r6-e75af8868be0",
+      "metrics": {
+        "stage_p95_ns": 624770,
+        "stage_p99_ns": 669689,
+        "request_to_submit_p95_ns": 42665101,
+        "request_to_submit_p99_ns": 45800953,
+        "submit_interval_p95_ns": 24020659,
+        "submit_interval_p99_ns": 35973757,
+        "update_late_count": 175,
+        "update_skipped_count": 5,
+        "background_tasks_per_s": 48501.0,
+        "frame_requested_count": 175,
+        "frame_submitted_count": 164,
+        "frame_on_time_count": 19,
+        "frame_on_time_ratio": 0.10857142857142857,
+        "frame_deadline_miss_count": 156,
+        "frame_deadline_miss_rate": 0.8914285714285715,
+        "frame_unsubmitted_rate": 0.06285714285714286,
+        "frame_late_2plus_rate": 0.2342857142857143,
+        "frame_late_1_period_count": 104,
+        "frame_late_2_period_count": 33,
+        "frame_late_3plus_period_count": 8,
+        "frame_unsubmitted_count": 11,
+        "frame_lateness_p95_ns": 32692212,
+        "frame_lateness_p99_ns": 40017100,
+        "frame_max_consecutive_miss": 60
+      },
+      "eligibility": {
+        "performance_comparison": true,
+        "request_latency": true,
+        "scheduler_attribution": false,
+        "reasons": [
+          "scheduler_disabled"
+        ]
+      }
+    },
+    {
+      "condition": "default",
+      "repetition": 7,
+      "run_dir": "/home/frametune/frametune-results/phase-a-S2-clean-20261212/continuous-4/runs/mechanism-default-r7-8a0f73350709",
+      "metrics": {
+        "stage_p95_ns": 660605,
+        "stage_p99_ns": 770067,
+        "request_to_submit_p95_ns": 49532825,
+        "request_to_submit_p99_ns": 49748624,
+        "submit_interval_p95_ns": 28003038,
+        "submit_interval_p99_ns": 28356508,
+        "update_late_count": 166,
+        "update_skipped_count": 14,
+        "background_tasks_per_s": 51241.333333333336,
+        "frame_requested_count": 166,
+        "frame_submitted_count": 137,
+        "frame_on_time_count": 0,
+        "frame_on_time_ratio": 0.0,
+        "frame_deadline_miss_count": 166,
+        "frame_deadline_miss_rate": 1.0,
+        "frame_unsubmitted_rate": 0.1746987951807229,
+        "frame_late_2plus_rate": 0.8253012048192772,
+        "frame_late_1_period_count": 0,
+        "frame_late_2_period_count": 102,
+        "frame_late_3plus_period_count": 35,
+        "frame_unsubmitted_count": 29,
+        "frame_lateness_p95_ns": 39561923,
+        "frame_lateness_p99_ns": 44836204,
+        "frame_max_consecutive_miss": 166
+      },
+      "eligibility": {
+        "performance_comparison": true,
+        "request_latency": true,
+        "scheduler_attribution": false,
+        "reasons": [
+          "scheduler_disabled"
+        ]
+      }
+    },
+    {
+      "condition": "default",
+      "repetition": 8,
+      "run_dir": "/home/frametune/frametune-results/phase-a-S2-clean-20261212/continuous-4/runs/mechanism-default-r8-5895ecf68409",
+      "metrics": {
+        "stage_p95_ns": 656605,
+        "stage_p99_ns": 821235,
+        "request_to_submit_p95_ns": 37914321,
+        "request_to_submit_p99_ns": 45594363,
+        "submit_interval_p95_ns": 24011241,
+        "submit_interval_p99_ns": 27876826,
+        "update_late_count": 180,
+        "update_skipped_count": 0,
+        "background_tasks_per_s": 49076.0,
+        "frame_requested_count": 180,
+        "frame_submitted_count": 176,
+        "frame_on_time_count": 12,
+        "frame_on_time_ratio": 0.06666666666666667,
+        "frame_deadline_miss_count": 168,
+        "frame_deadline_miss_rate": 0.9333333333333333,
+        "frame_unsubmitted_rate": 0.022222222222222223,
+        "frame_late_2plus_rate": 0.09444444444444444,
+        "frame_late_1_period_count": 147,
+        "frame_late_2_period_count": 14,
+        "frame_late_3plus_period_count": 3,
+        "frame_unsubmitted_count": 4,
+        "frame_lateness_p95_ns": 26662141,
+        "frame_lateness_p99_ns": 34802396,
+        "frame_max_consecutive_miss": 54
+      },
+      "eligibility": {
+        "performance_comparison": true,
+        "request_latency": true,
+        "scheduler_attribution": false,
+        "reasons": [
+          "scheduler_disabled"
+        ]
+      }
+    },
+    {
+      "condition": "default",
+      "repetition": 9,
+      "run_dir": "/home/frametune/frametune-results/phase-a-S2-clean-20261212/continuous-4/runs/mechanism-default-r9-ed4323b8b5d3",
+      "metrics": {
+        "stage_p95_ns": 678814,
+        "stage_p99_ns": 967157,
+        "request_to_submit_p95_ns": 29662676,
+        "request_to_submit_p99_ns": 40760955,
+        "submit_interval_p95_ns": 24020284,
+        "submit_interval_p99_ns": 26342318,
+        "update_late_count": 180,
+        "update_skipped_count": 0,
+        "background_tasks_per_s": 49010.666666666664,
+        "frame_requested_count": 180,
+        "frame_submitted_count": 178,
+        "frame_on_time_count": 12,
+        "frame_on_time_ratio": 0.06666666666666667,
+        "frame_deadline_miss_count": 168,
+        "frame_deadline_miss_rate": 0.9333333333333333,
+        "frame_unsubmitted_rate": 0.011111111111111112,
+        "frame_late_2plus_rate": 0.05,
+        "frame_late_1_period_count": 157,
+        "frame_late_2_period_count": 8,
+        "frame_late_3plus_period_count": 1,
+        "frame_unsubmitted_count": 2,
+        "frame_lateness_p95_ns": 18351007,
+        "frame_lateness_p99_ns": 26911590,
+        "frame_max_consecutive_miss": 35
+      },
+      "eligibility": {
+        "performance_comparison": true,
+        "request_latency": true,
+        "scheduler_attribution": false,
+        "reasons": [
+          "scheduler_disabled"
+        ]
+      }
+    }
+  ]
+}
