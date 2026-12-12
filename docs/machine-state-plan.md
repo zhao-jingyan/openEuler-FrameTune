@@ -152,13 +152,7 @@ python3 -m venv .venv
 .venv/bin/pip install -r requirements-dev.txt
 ```
 
-图形测试使用固定的 Xvfb 参数：
-
-```sh
-Xvfb :99 -screen 0 1024x768x24 -nolisten tcp \
-  >/tmp/frametune-xvfb.log 2>&1 &
-export DISPLAY=:99 QT_QPA_PLATFORM=xcb
-```
+正式矩阵入口会独占启动 `Xvfb :99 -screen 0 1024x768x24 -nolisten tcp`，并在 run 结束后退出，避免进程状态跨 setup 泄漏。不要手动预启动 `:99` 再调用矩阵脚本；上面的显示参数仅由执行入口管理。需要交互诊断时可单独启动 Xvfb，但诊断 session 不纳入实验。
 
 在 VM 关机前，将安装介质及软件包清单、源码归档摘要、Qt/CMake 版本、VM 配置和所需 kernel bank 一并记录。正式 run 前不能依赖 dnf 的浮动仓库结果；应保存安装 RPM NEVRA 列表及仓库元数据/快照标识。每个 kernel setup 的源码 commit、patch、`.config` 和镜像摘要必须写入 `configs/boot-setup-manifest.json`，以目标 VM 的首次启动验收结果为准。
 

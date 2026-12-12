@@ -51,9 +51,10 @@ make olddefconfig
 check_config() {
   local key=$1 expected=$2
   if [[ "$expected" == "n" ]]; then
-    grep -qx "# $key is not set" .config || {
+    # Kconfig 会省略依赖未满足的选项；缺项与显式关闭均表示 n。
+    if grep -qE "^${key}=(y|m)$" .config; then
       echo "$key 未按预期关闭。" >&2; exit 3;
-    }
+    fi
   else
     grep -qx "$key=$expected" .config || {
       echo "$key 未按预期设为 $expected。" >&2; exit 3;
