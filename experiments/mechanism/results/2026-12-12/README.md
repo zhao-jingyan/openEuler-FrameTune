@@ -9,6 +9,7 @@
 - [S3 Frame RTG limit-off 结果](phase-a-s3.md)
 - [S3 Frame RTG limit-off clean 重跑结果](phase-a-s3-clean.md)
 - [S4 Frame RTG limit-on clean 结果](phase-a-s4-clean.md)
+- [Phase A 统计汇总](phase-a-statistics.md)
 
 正式交付目录：[frame-matrix](frame-matrix/README.md)
 
