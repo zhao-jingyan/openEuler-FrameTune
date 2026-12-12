@@ -3,6 +3,7 @@
 本轮新协议的 Phase A 实测记录：
 
 - [S0/S4 对照结果](phase-a-s0-s4.md)
+- [S0 Vanilla clean 重跑结果](phase-a-s0-clean.md)
 - [S1 WALT 结果](phase-a-s1.md)
 - [S2 RTG core 结果](phase-a-s2.md)
 - [S3 Frame RTG limit-off 结果](phase-a-s3.md)
