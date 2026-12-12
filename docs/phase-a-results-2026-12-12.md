@@ -1,5 +1,9 @@
 # Phase A 正式批次结果与初步分析
 
+> **历史探索批次，不是 Phase A v2 的匹配 setup 梯结果。** 本批次的 `S0 Vanilla` 使用发行版
+> kernel，与 S1–S4 共用基础配置相比有 2,539 个配置项差异。下表仍如实保存原始数据，但其中
+> S0→S1 不可解释为 WALT 的独立影响；S1–S4 旧数据也不能与新的 S0-matched 批次拼接。
+
 ## 批次身份与完整性
 
 - 批次：`phase-a-20261212-clean`；Parallels VM UUID `af9fb72b-a54e-4c12-8620-4a57777000be`。

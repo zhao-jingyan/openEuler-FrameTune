@@ -107,6 +107,18 @@ UUID、snapshot ID 和磁盘路径必须写入实验记录。
 
 ## 当前 VM 状态与验收记录（2026-12-12）
 
+### Phase A v2 更新（2026-12-12）
+
+前一轮 golden snapshot 保存了发行版 stock 与 S1–S4，但 stock 配置与候选内核的共同
+`localmodconfig` 基础有 2,539 个配置项不同，因此它不能作为 setup 梯的匹配 S0。当前 VM
+仍运行 stock，S1–S4 候选内核已安装；S0-matched 尚待构建和启动验收。v2 保留 stock 作为平台
+参考，新增 S0-matched 后再创建新的 golden snapshot；v2 的五档矩阵必须全部从这个新快照恢复，
+旧 `phase-a-20261212-clean` 不并入。
+
+截至本次更新，VM 为 running，4 vCPU、4096 MiB RAM、64 GiB 磁盘；来宾根分区可用约 33 GiB，
+`/boot` 可用约 366 MiB。stock 是默认 kernel，S1–S4 已存在，S0-matched 尚未存在。动态 IP
+只在连接时从 Parallels 查询，不写入批次身份。
+
 这是 2026-12-12 的实机记录；动态 IP 只作本次连接参考，不写入实验身份。
 
 - VM：`openEuler-FrameTune-clean`，UUID `af9fb72b-a54e-4c12-8620-4a57777000be`；4 vCPU、4096 MiB RAM、64 GiB expanded 磁盘、ARM64 EFI、shared virtio network。Parallels Tools 未安装，因此用 SSH 和 Parallels CLI 管理。

@@ -1,6 +1,6 @@
 # FrameTune 实验方案
 
-> **Phase A v1 执行规范。** 本文与 `configs/e1-heavy.json`、
+> **Phase A v2 执行规范。** 本文与 `configs/e1-heavy.json`、
 > `configs/boot-setup-manifest.json`、`tools/run_phase_a_setup.py` 一起定义唯一口径。
 > 本规范固定的是首轮机制拆分；Phase B/C 段落属于后续候选，未获准入前不得并入 Phase A。
 
@@ -12,8 +12,11 @@
   `B4-burst-sync-2`（2 个 worker，同步 20 ms 工作 / 80 ms 空闲）。
 - **重复：** 每个 setup×policy×scene 9 轮；每轮重新启动测试进程，按固定方案交替条件；
   失败轮单独保留，不补写已有目录。
-- **setup 梯：** `S0` Vanilla，`S1` WALT，`S2` WALT+RTG core，
+- **setup 梯：** `S0-matched` 匹配基线，`S1` WALT，`S2` WALT+RTG core，
   `S3` Frame RTG limit-off，`S4` Frame RTG limit-on。
+- **平台参考：** `S0-vanilla` 是发行版 stock kernel，仅描述平台参考，不参与 setup 梯因果比较。
+  `S0-matched` 与 S1–S4 使用同一源码 revision、同一 localmodconfig 基础配置和构建流程，
+  唯一机制差异为 WALT/RTG 系列选项关闭。
 - **policy：** S0–S2 只跑 default；S3/S4 各跑 default 与 controlled。
   `controlled` 是相同内核上的增量策略比较，不是另一档 kernel。
 - **有效性前提：** 从指定 VM baseline 启动，setup 启动校验通过，采集环境检查通过；
@@ -21,14 +24,16 @@
 
 | setup | WALT | RTG core | Frame RTG | RT thread limit | policy |
 | --- | --- | --- | --- | --- | --- |
-| `S0-vanilla` | off | off | off | off | default |
+| `S0-matched` | off | off | off | off | default |
 | `S1-walt` | on | off | off | off | default |
 | `S2-rtg-core` | on | on | off | off | default |
 | `S3-frame-rtg` | on | on | on | off | default / controlled |
 | `S4-frame-rtg-limit` | on | on | on | on | default / controlled |
 
-`SCHED_RTG_DEBUG` 在性能 setup 中统一关闭。当前 `S2` 的历史内核配置不合规且 manifest
-缺少 config 摘要，因此必须重建并验收，不能直接使用旧数据替代。
+`SCHED_RTG_DEBUG` 在性能 setup 中统一关闭。旧批次 `phase-a-20261212-clean` 的 S0 是发行版
+stock kernel，而不是与 S1–S4 共用基础配置构建的匹配基线；该批次仅作平台参考和探索性历史记录，
+不得用于 S0→S1 的 WALT 因果比较，也不得与 v2 新批次拼接。S0-matched 必须重建并通过启动验收，
+manifest 记录真实配置摘要后才能运行。
 
 ## 指标和判定
 
@@ -53,14 +58,14 @@ setup 梯使用独立重复的置换检验；同 setup 的 default/controlled �
 
 ```sh
 .venv/bin/python tools/run_phase_a_setup.py \
-  --setup-id S0-vanilla \
+  --setup-id S0-matched \
   --vm-baseline-id <已验收快照ID> \
   --vm-uuid <Parallels-VM-UUID> \
   --source-bundle /home/frametune/frametune-experiment-<revision>.tar.gz \
-  --output /home/frametune/results/<同批次ID>/S0-vanilla
+  --output /home/frametune/results/<同批次ID>/S0-matched
 ```
 
-按 setup ID 逐一执行；每档目录名固定为 `S0-vanilla`、`S1-walt`、`S2-rtg-core`、`S3-frame-rtg`、`S4-frame-rtg-limit`，父目录用唯一批次 ID。入口先校验启动内核和环境，再运行固定三场景、每格 9 轮的矩阵，写出启动证据、
+按 setup ID 逐一执行；每档目录名固定为 `S0-matched`、`S1-walt`、`S2-rtg-core`、`S3-frame-rtg`、`S4-frame-rtg-limit`，父目录用唯一批次 ID。入口先校验启动内核和环境，再运行固定三场景、每格 9 轮的矩阵，写出启动证据、
 环境探针、原始矩阵及摘要 manifest。S2 未重建、输入不齐、输出目录已存在时会停止。
 单 setup 完成后，使用 `tools/analyze_phase_a.py` 汇总五个 setup 的结果；报告须明确
 指出缺失或失效 setup，不得静默跳过。
@@ -385,7 +390,7 @@ setup × scene → primary frame metrics + cost guardrails + confidence
 BATCH=/home/frametune/results/phase-a-20261212-a
 COMMON="--vm-baseline-id <黄金快照ID> --vm-uuid <Parallels-VM-UUID> --source-bundle /home/frametune/frametune-experiment-<revision>.tar.gz"
 
-.venv/bin/python tools/run_phase_a_setup.py --setup-id S0-vanilla         $COMMON --output "$BATCH/S0-vanilla"
+.venv/bin/python tools/run_phase_a_setup.py --setup-id S0-matched         $COMMON --output "$BATCH/S0-matched"
 .venv/bin/python tools/run_phase_a_setup.py --setup-id S1-walt             $COMMON --output "$BATCH/S1-walt"
 .venv/bin/python tools/run_phase_a_setup.py --setup-id S2-rtg-core         $COMMON --output "$BATCH/S2-rtg-core"
 .venv/bin/python tools/run_phase_a_setup.py --setup-id S3-frame-rtg        $COMMON --output "$BATCH/S3-frame-rtg"

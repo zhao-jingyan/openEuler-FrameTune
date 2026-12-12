@@ -20,7 +20,7 @@ METRICS = (
 )
 SCENES = ("no-background", "continuous-4", "burst-sync")
 SETUPS = {
-    "S0": "S0-vanilla",
+    "S0": "S0-matched",
     "S1": "S1-walt",
     "S2": "S2-rtg-core",
     "S3": "S3-frame-rtg",

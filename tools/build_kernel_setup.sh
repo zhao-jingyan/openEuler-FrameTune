@@ -2,7 +2,7 @@
 set -euo pipefail
 
 if [[ $# -ne 2 ]]; then
-  echo "用法：$0 <内核源码目录> <S1-walt|S2-rtg-core|S3-frame-rtg|S4-frame-rtg-limit>" >&2
+  echo "用法：$0 <内核源码目录> <S0-matched|S1-walt|S2-rtg-core|S3-frame-rtg|S4-frame-rtg-limit>" >&2
   exit 2
 fi
 SOURCE_DIR=$(realpath "$1")
@@ -15,7 +15,7 @@ ARTIFACT_DIR="/home/frametune/kernel-setups/$SETUP_ID"
 JOBS=${KERNEL_BUILD_JOBS:-2}
 
 case "$SETUP_ID" in
-  S1-walt|S2-rtg-core|S3-frame-rtg|S4-frame-rtg-limit) ;;
+  S0-matched|S1-walt|S2-rtg-core|S3-frame-rtg|S4-frame-rtg-limit) ;;
   *) echo "不支持的 kernel setup：$SETUP_ID" >&2; exit 2 ;;
 esac
 [[ -f "$PROFILE" ]] || { echo "缺少 profile：$PROFILE" >&2; exit 2; }
@@ -64,6 +64,7 @@ check_config() {
   fi
 }
 case "$SETUP_ID" in
+  S0-matched) check_config CONFIG_SCHED_WALT n; check_config CONFIG_SCHED_RTG n; check_config CONFIG_SCHED_RTG_FRAME n; check_config CONFIG_SCHED_RTG_RT_THREAD_LIMIT n ;;
   S1-walt) check_config CONFIG_SCHED_WALT y; check_config CONFIG_SCHED_RTG n; check_config CONFIG_SCHED_RTG_FRAME n; check_config CONFIG_SCHED_RTG_RT_THREAD_LIMIT n ;;
   S2-rtg-core) check_config CONFIG_SCHED_WALT y; check_config CONFIG_SCHED_RTG y; check_config CONFIG_SCHED_RTG_FRAME n; check_config CONFIG_SCHED_RTG_RT_THREAD_LIMIT n ;;
   S3-frame-rtg) check_config CONFIG_SCHED_WALT y; check_config CONFIG_SCHED_RTG y; check_config CONFIG_SCHED_RTG_FRAME y; check_config CONFIG_SCHED_RTG_RT_THREAD_LIMIT n ;;

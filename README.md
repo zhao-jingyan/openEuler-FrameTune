@@ -68,7 +68,9 @@ kernel/rtg/config.fragment
 实验唯一口径、setup 与 metrics 见[Phase A 实验方案](docs/experimental-protocol.md)。
 每档内核的验收与矩阵执行使用 `tools/run_phase_a_setup.py`。
 
-已有三层矩阵是历史结果，不代表五档 setup 已在当前 VM 上重新验收。
+旧三层矩阵和 `phase-a-20261212-clean` 属于探索性历史结果；旧批次把发行版 stock kernel 当作 S0，
+不能代表 v2 匹配 setup 梯，也不能与新批次拼接。v2 梯为 `S0-matched → S1 → S2 → S3 → S4`，
+发行版 Vanilla 只作为平台参考。当前需新增并验收 S0-matched，再建立新黄金快照并重跑完整矩阵。
 
 历史结果：
 

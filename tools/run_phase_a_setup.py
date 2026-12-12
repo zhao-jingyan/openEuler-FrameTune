@@ -21,6 +21,9 @@ DEMO = ROOT / "build/root/demo/frametune-demo"
 REPETITIONS = 9
 SCENARIOS = ("no-background", "continuous-4", "burst-sync")
 RTG_SETUPS = {"S3-frame-rtg", "S4-frame-rtg-limit"}
+SUPPORTED_SETUPS = {
+    "S0-matched", "S1-walt", "S2-rtg-core", *RTG_SETUPS,
+}
 
 
 def 摘要(path):
@@ -108,6 +111,8 @@ def 主程序():
 
     manifest = json.loads(MANIFEST.read_text(encoding="utf-8"))
     setup = manifest["setups"].get(args.setup_id)
+    if args.setup_id not in SUPPORTED_SETUPS:
+        parser.error(f"setup 不属于冻结的 setup 梯：{args.setup_id}")
     if setup is None:
         parser.error(f"setup manifest 中不存在：{args.setup_id}")
     if setup.get("status") == "rebuild_required" or not setup.get("config_sha256"):
