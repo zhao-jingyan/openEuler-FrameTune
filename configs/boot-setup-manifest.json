@@ -21,28 +21,36 @@
         "CONFIG_SCHED_RTG_FRAME": "n",
         "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "n",
         "CONFIG_SCHED_RTG_DEBUG": "n"
-      }
+      },
+      "image_sha256": "7340ca8f0bebc364b67aa0ac19847c9b5e2650cf96e7d359324d8c5728515107",
+      "status": "boot_verified"
     },
     "S1-walt": {
       "description": "只启用 WALT",
-      "kernel_release": "6.6.0-framertg-walt+",
-      "menuentry_title": "openEuler (6.6.0-framertg-walt+) 24.03 (LTS-SP3)",
-      "menuentry_id": "gnulinux-6.6.0-framertg-walt+-advanced-8529792b-753f-43d9-9982-941d03b7b6c5",
-      "config_sha256": "a87bc2dbf8d208752e63ae56525714e09fdd5c5ac1a993dd6f9f97b2e43ff50c",
+      "kernel_release": "6.6.0-frametune-s1-walt+",
+      "menuentry_title": "openEuler (6.6.0-frametune-s1-walt+) 24.03 (LTS-SP3)",
+      "menuentry_id": null,
+      "config_sha256": "381f52158bf64a8d1e44c224565184af3e6150638eb55bf9bbdf0666010078b8",
       "expected_config": {
         "CONFIG_SCHED_WALT": "y",
         "CONFIG_SCHED_RTG": "n",
         "CONFIG_SCHED_RTG_FRAME": "n",
         "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "n",
         "CONFIG_SCHED_RTG_DEBUG": "n"
-      }
+      },
+      "image_sha256": "4818900839b8f76e4b1c39c6920a8dc085d5fa553ed67299a83d67c0344fd969",
+      "boot_config_sha256": "381f52158bf64a8d1e44c224565184af3e6150638eb55bf9bbdf0666010078b8",
+      "kernel_source_commit": "5078a3a23a1e1825ec136485173ec98668cdd640",
+      "kernel_patch_sha256": "65e63b6e4573059ea9ac3e805e063067e288c431e2a5dd958d6d5250eee8b8cb",
+      "shared_base_config_sha256": "00db7ad37fcd3657dd0ffb9c75e56952c8c2f6eb2f9689609e0eb2ce215fb258",
+      "status": "boot_verified"
     },
     "S2-rtg-core": {
       "description": "WALT 加 RTG core，不启用 Frame RTG",
-      "kernel_release": "6.6.0-framertg-core+",
-      "menuentry_title": "openEuler (6.6.0-framertg-core+) 24.03 (LTS-SP3)",
-      "menuentry_id": "gnulinux-6.6.0-framertg-core+-advanced-8529792b-753f-43d9-9982-941d03b7b6c5",
-      "config_sha256": null,
+      "kernel_release": "6.6.0-frametune-s2-rtg-core+",
+      "menuentry_title": "openEuler (6.6.0-frametune-s2-rtg-core+) 24.03 (LTS-SP3)",
+      "menuentry_id": null,
+      "config_sha256": "0e67081da9dc58797dcff4379d4fdddc067857ae0540fc6d286607d3b0e0f44f",
       "expected_config": {
         "CONFIG_SCHED_WALT": "y",
         "CONFIG_SCHED_RTG": "y",
@@ -50,36 +58,60 @@
         "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "n",
         "CONFIG_SCHED_RTG_DEBUG": "n"
       },
-      "status": "rebuild_required",
-      "status_reason": "当前同名 kernel 的 CONFIG_SCHED_RTG_DEBUG=y，不得进入主性能实验。"
+      "status": "boot_verified",
+      "image_sha256": "a44a53a470dc797ef8217fc6a3581de10673cc016b21ae5c8fb5b426464749f7",
+      "boot_config_sha256": "0e67081da9dc58797dcff4379d4fdddc067857ae0540fc6d286607d3b0e0f44f",
+      "kernel_source_commit": "5078a3a23a1e1825ec136485173ec98668cdd640",
+      "kernel_patch_sha256": "65e63b6e4573059ea9ac3e805e063067e288c431e2a5dd958d6d5250eee8b8cb",
+      "shared_base_config_sha256": "00db7ad37fcd3657dd0ffb9c75e56952c8c2f6eb2f9689609e0eb2ce215fb258"
     },
     "S3-frame-rtg": {
       "description": "Frame RTG，不启用 RT_THREAD_LIMIT",
-      "kernel_release": "6.6.0-framertg-limitoff+",
-      "menuentry_title": "openEuler (6.6.0-framertg-limitoff+) 24.03 (LTS-SP3)",
-      "menuentry_id": "gnulinux-6.6.0-framertg-limitoff+-advanced-8529792b-753f-43d9-9982-941d03b7b6c5",
-      "config_sha256": "40ad6c80e3eee58bdf77427dd6ebb870258e5f1bc3d5b303c24a432f5bc5f504",
+      "kernel_release": "6.6.0-frametune-s3-frame-rtg+",
+      "menuentry_title": "openEuler (6.6.0-frametune-s3-frame-rtg+) 24.03 (LTS-SP3)",
+      "menuentry_id": null,
+      "config_sha256": "5bf70a3191043f1e6551b8899fae91e77b3823431f33563af4f2a92065ab2030",
       "expected_config": {
         "CONFIG_SCHED_WALT": "y",
         "CONFIG_SCHED_RTG": "y",
         "CONFIG_SCHED_RTG_FRAME": "y",
         "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "n",
         "CONFIG_SCHED_RTG_DEBUG": "n"
-      }
+      },
+      "image_sha256": "d2b36612b70572cb299246e1912a08f6e6d49ac4050a905a822e7766b4e3bd05",
+      "boot_config_sha256": "5bf70a3191043f1e6551b8899fae91e77b3823431f33563af4f2a92065ab2030",
+      "kernel_source_commit": "5078a3a23a1e1825ec136485173ec98668cdd640",
+      "kernel_patch_sha256": "65e63b6e4573059ea9ac3e805e063067e288c431e2a5dd958d6d5250eee8b8cb",
+      "shared_base_config_sha256": "00db7ad37fcd3657dd0ffb9c75e56952c8c2f6eb2f9689609e0eb2ce215fb258",
+      "status": "boot_verified"
     },
     "S4-frame-rtg-limit": {
       "description": "Frame RTG 加 RT_THREAD_LIMIT",
-      "kernel_release": "6.6.0-framertg-clean+",
-      "menuentry_title": "openEuler (6.6.0-framertg-clean+) 24.03 (LTS-SP3)",
-      "menuentry_id": "gnulinux-6.6.0-framertg-clean+-advanced-8529792b-753f-43d9-9982-941d03b7b6c5",
-      "config_sha256": "1ebacaafd0626917d183cb9078b0e514c9250ae381ddd61bd8ff0469c032bb0d",
+      "kernel_release": "6.6.0-frametune-s4-frame-rtg-limit+",
+      "menuentry_title": "openEuler (6.6.0-frametune-s4-frame-rtg-limit+) 24.03 (LTS-SP3)",
+      "menuentry_id": null,
+      "config_sha256": "9ceed0101211379f2a3a72f90c9fc06f0f0af825a78ef212476a242bf0d15d28",
       "expected_config": {
         "CONFIG_SCHED_WALT": "y",
         "CONFIG_SCHED_RTG": "y",
         "CONFIG_SCHED_RTG_FRAME": "y",
         "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "y",
         "CONFIG_SCHED_RTG_DEBUG": "n"
-      }
+      },
+      "image_sha256": "3de8a50cad892bc1c45acf94d0c3cc878af599358fcce5f65b1daa8c687fa78b",
+      "boot_config_sha256": "9ceed0101211379f2a3a72f90c9fc06f0f0af825a78ef212476a242bf0d15d28",
+      "kernel_source_commit": "5078a3a23a1e1825ec136485173ec98668cdd640",
+      "kernel_patch_sha256": "65e63b6e4573059ea9ac3e805e063067e288c431e2a5dd958d6d5250eee8b8cb",
+      "shared_base_config_sha256": "00db7ad37fcd3657dd0ffb9c75e56952c8c2f6eb2f9689609e0eb2ce215fb258",
+      "status": "boot_verified"
     }
+  },
+  "kernel_build_notes": {
+    "shared_base_config": "openEuler-6.6.0-132.localmod.config",
+    "shared_base_config_sha256": "00db7ad37fcd3657dd0ffb9c75e56952c8c2f6eb2f9689609e0eb2ce215fb258",
+    "system_trusted_keys": "",
+    "system_trusted_keys_reason": "固定源码树缺少发行版 config 引用的 certs/openeuler-cert.pem；S1-S4 统一设空。",
+    "patch_sha256": "65e63b6e4573059ea9ac3e805e063067e288c431e2a5dd958d6d5250eee8b8cb",
+    "boot_selection": "完整 GRUB menuentry title；不使用序号。"
   }
 }

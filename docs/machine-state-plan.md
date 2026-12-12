@@ -105,24 +105,31 @@ sync 为 on。Guest Tools 未安装，当前没有 Parallels snapshot。
 这不是当前主要故障，但新 VM 仍应直接放在稳定路径，不依赖 Trash 符号链接。新 VM 的
 UUID、snapshot ID 和磁盘路径必须写入实验记录。
 
-## 当前 VM 安装审计（2026-12-12）
+## 当前 VM 状态与验收记录（2026-12-12）
 
-这是宿主机实时检查，不是目标状态：
+这是 2026-12-12 的实机记录；动态 IP 只作本次连接参考，不写入实验身份。
 
-- VM：`openEuler-FrameTune-clean`，UUID `af9fb72b-a54e-4c12-8620-4a57777000be`；4 vCPU、4096 MiB RAM、64 GiB expanded 磁盘、ARM64 EFI、shared virtio network。
-- Parallels Tools 未安装；`prlctl snapshot-list` 为空；`prlctl list -i` 没有报告客体 IP。
-- 当前挂载的是原版网络安装 ISO。Parallels 控制台画面停在 `[anaconda root@localhost /]#`，即安装环境 shell；不是已验收的 openEuler 实验客体。宿主 `prlctl exec` 无法连接，SSH 到邻居 ARP 地址也超时。
-- 需要使用 `/Users/zhaojingyan/Parallels/FrameTune-install/frametune-netinst.iso` 执行 unattended 安装。该 ISO 内含 `/frametune.cfg`，会清空虚拟磁盘、用 DHCP 安装、启用 SSH，并在安装后关机。已先创建重装前快照 `before-frametune-reinstall-20261212`（ID `{70db83f6-c977-4fe3-a606-9c725a3ed85e}`）作为回退点。
-- ISO SHA-256：原版 `openEuler-24.03-LTS-SP3-netinst-aarch64-dvd.iso` 为 `1af4688214c578877ad0b2927a91f851c28c2ae4401de94b1cc27b8152b3ca30`；FrameTune 定制 ISO 为 `6abbe4e336a036e0fd0d3989638cc2fd910c285e1ddb0ea5910aa034427afbb4`。Kickstart 路径 `http/ks.cfg` 与 ISO 内副本内容相同。
-- 已完成定制 ISO 安装和首次 SSH。VM UUID 为 `af9fb72b-a54e-4c12-8620-4a57777000be`，安装后当前观测地址 `10.211.55.30`（动态分配，不可固定使用）。重装前回退快照为 `before-frametune-reinstall-20261212`，ID `{70db83f6-c977-4fe3-a606-9c725a3ed85e}`；它不是实验黄金快照。
-- S0 当前启动身份已通过 verifier：stock `6.6.0-132.0.0.111.oe2403sp3.aarch64`，`/boot/config` SHA-256 为 `71ce67178b806e76299a4befb216873a87af38d97268904fe4cd8882be230f56`。
-- 已安装 CMake 3.27.9、Ninja 1.11.1、GCC 12.3.1、Qt 6.5.2、Xvfb 1.20.11、trace-cmd 3.2 和 Python venv 中 jsonschema 4.26.0；完整 RPM NEVRA 清单保存在 VM 的 `/home/frametune/packages-installed.txt`，SHA-256 为 `44d106fc6ff6be48bd38f7b4de6e15e9841a022a262c55bd955b38923037d90d`。
-- 源码 bundle `128821e0e3bd` 已部署，SHA-256 为 `b7094e56dfd54b769cbea0da889aa94ac35c35c3894ac89dd2a3694f1dbd9818`。Qt 用户态程序已成功 CMake/Ninja 构建；Xvfb 下单场景 S0 smoke 通过。该 smoke 不纳入正式矩阵。
-- 固定的 openEuler kernel 源码 commit 已下载，RTG 主补丁 `git apply --check` 和应用成功。S1–S4 尚未构建或启动验收，黄金快照尚未建立，因此仍不可将任何新数据作为正式 Phase A 结论。
+- VM：`openEuler-FrameTune-clean`，UUID `af9fb72b-a54e-4c12-8620-4a57777000be`；4 vCPU、4096 MiB RAM、64 GiB expanded 磁盘、ARM64 EFI、shared virtio network。Parallels Tools 未安装，因此用 SSH 和 Parallels CLI 管理。
+- 当前 Vanilla：openEuler 24.03 LTS SP3 aarch64，kernel `6.6.0-132.0.0.111.oe2403sp3.aarch64`，`/boot/config` SHA-256 `71ce67178b806e76299a4befb216873a87af38d97268904fe4cd8882be230f56`。S0 启动验收通过。
+- 回退快照 `before-frametune-reinstall-20261212`（ID `{70db83f6-c977-4fe3-a606-9c725a3ed85e}`）只用于重装前恢复，不是实验基线。
+- 软件环境已装齐：CMake 3.27.9、Ninja 1.11.1、GCC 12.3.1、Qt 6.5.2、Xvfb 1.20.11、trace-cmd 3.2、jsonschema 4.26.0。RPM NEVRA 清单 `/home/frametune/packages-installed.txt` 的 SHA-256 为 `44d106fc6ff6be48bd38f7b4de6e15e9841a022a262c55bd955b38923037d90d`。Qt 程序已构建；S0 单场景 smoke 通过，但不计入 Phase A 正式结果。
+- 固定内核源代码为 openEuler commit `5078a3a23a1e1825ec136485173ec98668cdd640`，FrameTune RTG patch SHA-256 `65e63b6e4573059ea9ac3e805e063067e288c431e2a5dd958d6d5250eee8b8cb`。补丁修正了 `sched_rtg_ctrl` 在 RTG core-only 下未定义实现仍被注册的问题。
+- S1–S4 使用从 S0 当前模块状态生成并冻结的共同 `localmodconfig`，SHA-256 `00db7ad37fcd3657dd0ffb9c75e56952c8c2f6eb2f9689609e0eb2ce215fb258`。该配置有 87 个模块项；各正式 run 会核对已加载模块集合一致。源码树缺少发行版 config 所引用的 `certs/openeuler-cert.pem`，因此候选内核统一将 `CONFIG_SYSTEM_TRUSTED_KEYS` 置空；这是与 S0 明确记录的受控差异。
+- S0–S4 都已按完整 GRUB menuentry title 启动，并通过 release、`/boot/config` SHA-256 和 WALT/RTG/Frame/limit/debug 配置验收。逐档原始 verifier JSON 保存在仓库忽略目录 `results/phase-a-preflight-20261212/`。候选内核的实际身份如下：
+
+| setup | kernel release | config SHA-256 | 启动验收 |
+| --- | --- | --- | --- |
+| S0 Vanilla | `6.6.0-132.0.0.111.oe2403sp3.aarch64` | `71ce67178b806e76299a4befb216873a87af38d97268904fe4cd8882be230f56` | 通过 |
+| S1 WALT | `6.6.0-frametune-s1-walt+` | `381f52158bf64a8d1e44c224565184af3e6150638eb55bf9bbdf0666010078b8` | 通过 |
+| S2 RTG core | `6.6.0-frametune-s2-rtg-core+` | `0e67081da9dc58797dcff4379d4fdddc067857ae0540fc6d286607d3b0e0f44f` | 通过 |
+| S3 Frame RTG limit-off | `6.6.0-frametune-s3-frame-rtg+` | `5bf70a3191043f1e6551b8899fae91e77b3823431f33563af4f2a92065ab2030` | 通过 |
+| S4 Frame RTG limit-on | `6.6.0-frametune-s4-frame-rtg-limit+` | `9ceed0101211379f2a3a72f90c9fc06f0f0af825a78ef212476a242bf0d15d28` | 通过 |
+
+- 正式实验黄金快照尚未建立，Phase A 正式矩阵尚未运行；在建立快照并做一次还原验收前，不把 smoke 或历史数据当作新协议结果。
 
 ## 首次安装后的环境固化
 
-Kickstart 只安装最小 core、SSH、sudo 和 Python。首次 SSH 后，先动态获取地址并验证公开密钥登录：
+Kickstart 只安装最小 core、SSH、sudo 和 Python。首次 SSH 后，通过 Parallels CLI 动态获取地址并验证公开密钥登录：
 
 ```sh
 VM_IP=$(prlctl list -i --vm-name openEuler-FrameTune-clean \
@@ -170,7 +177,7 @@ tools/build_kernel_setup.sh /home/frametune/openeuler-kernel-rtg S3-frame-rtg
 tools/build_kernel_setup.sh /home/frametune/openeuler-kernel-rtg S4-frame-rtg-limit
 ```
 
-构建脚本从 S0 当前启动内核的 `/boot/config` 生成一次共同 `localmodconfig` 基础 config，只保留这台 VM 当前加载模块及其依赖，避免编译与实验无关的设备驱动；该基础配置随后冻结供 S1–S4 共用，并按 profile 合并 Kconfig、验证 WALT/RTG 开关。每档使用独立 localversion，保留 stock 默认启动项，保存 `.config`、镜像摘要和 GRUB entry 到 `/home/frametune/kernel-setups/<setup>/`。实验环境探针需确认各 setup 的已加载模块集合一致。固定的上游源码树不含 Vanilla config 引用的 `certs/openeuler-cert.pem`，因此 S1–S4 统一将 `CONFIG_SYSTEM_TRUSTED_KEYS` 置空；这项相对 S0 的受控差异需在结果边界中披露。每个 kernel 安装后须用完整 menuentry 启动并由 setup verifier 通过，再把真实的 release、config digest、title、entry ID 回填到仓库 manifest；不能照抄旧 VM 的摘要。
+构建脚本从 S0 当前启动内核生成一次共同 `localmodconfig`，冻结后供 S1–S4 共用；按 profile 合并 Kconfig 并验证 scheduler 开关。每档使用独立 localversion，保留 stock 默认启动项，保存 `.config`、镜像摘要和 GRUB title 到 `/home/frametune/kernel-setups/<setup>/`。正式实验还会比较各 setup 的有效 CPU、cgroup 和已加载模块集合。固定上游源码树缺少 Vanilla config 所引用的 `certs/openeuler-cert.pem`，因此 S1–S4 统一将 `CONFIG_SYSTEM_TRUSTED_KEYS` 置空，并在结果边界披露。每个 kernel 安装后必须用完整 menuentry title 启动并通过 verifier；当前 VM 的 title 和摘要已写入 manifest。
 
 如果需手动切换 kernel，只允许使用 manifest 中完整 GRUB title：
 
