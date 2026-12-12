@@ -1,7 +1,7 @@
 # FrameTune 实验方案
 
 > **Phase A v2 执行规范。** 本文与 `configs/e1-heavy.json`、
-> `configs/boot-setup-manifest.json`、`tools/run_phase_a_setup.py` 一起定义唯一口径。
+> `configs/boot-setup-manifest.json`、`experiments/protocol.py` 和 `tools/run_phase_a_setup.py` 一起定义唯一口径。
 > 本规范固定的是首轮机制拆分；Phase B/C 段落属于后续候选，未获准入前不得并入 Phase A。
 
 ## 固定的首轮实验

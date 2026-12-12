@@ -1,6 +1,12 @@
 """实验方案中的 setup、policy 和 scene 定义。"""
 
 SETUPS = {
+    "S0-matched": {
+        "walt": False,
+        "rtg": False,
+        "frame_rtg": False,
+        "rt_thread_limit": False,
+    },
     "S0-vanilla": {
         "walt": False,
         "rtg": False,
