@@ -73,11 +73,13 @@ check_config CONFIG_SCHED_RTG_DEBUG n
 
 cp .config "$ARTIFACT_DIR/.config"
 CONFIG_SHA=$(sha256sum .config | awk '{print $1}')
+
+make -j"$JOBS" Image modules
+# clean source 树的 auto.conf 尚未生成时，kernelrelease 会错误返回 6.6.0+；
+# 必须在 Image/modules 构建同步 Kconfig 产物后读取真实 release。
 KERNEL_RELEASE=$(make -s kernelrelease)
 printf 'setup=%s\nkernel_release=%s\nconfig_sha256=%s\n' \
   "$SETUP_ID" "$KERNEL_RELEASE" "$CONFIG_SHA" | tee "$ARTIFACT_DIR/build-input.txt"
-
-make -j"$JOBS" Image modules
 IMAGE="$SOURCE_DIR/arch/arm64/boot/Image"
 IMAGE_SHA=$(sha256sum "$IMAGE" | awk '{print $1}')
 cp "$IMAGE" "$ARTIFACT_DIR/Image"
