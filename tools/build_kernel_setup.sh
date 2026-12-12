@@ -10,7 +10,7 @@ SETUP_ID=$2
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PROFILE="$REPO_ROOT/kernel/rtg/setups/$SETUP_ID.config"
 CONFIG_ROOT=/home/frametune/kernel-configs
-BASE_CONFIG="$CONFIG_ROOT/openEuler-6.6.0-132.stock-base.config"
+BASE_CONFIG="$CONFIG_ROOT/openEuler-6.6.0-132.localmod.config"
 ARTIFACT_DIR="/home/frametune/kernel-setups/$SETUP_ID"
 JOBS=${KERNEL_BUILD_JOBS:-2}
 
@@ -38,10 +38,12 @@ if [[ ! -f "$BASE_CONFIG" ]]; then
   make mrproper
   cp "/boot/config-$(uname -r)" .config
   make olddefconfig
+  make localmodconfig
+  make olddefconfig
   cp .config "$BASE_CONFIG"
 fi
 
-# 初次构建时清理一次；后续 setup 复用 Kbuild 对象缓存增量重编译。
+# 初次构建时生成共同 localmodconfig；后续 setup 复用 Kbuild 对象缓存。
 cp "$BASE_CONFIG" .config
 "$SOURCE_DIR/scripts/kconfig/merge_config.sh" -m -r .config "$PROFILE"
 # 固定源码包不含发行版 openeuler-cert.pem，候选 setup 统一不嵌入该证书。

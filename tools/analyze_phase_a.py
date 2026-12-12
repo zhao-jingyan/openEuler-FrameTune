@@ -35,6 +35,7 @@ def load_matrices(root):
     """只加载本批次中身份和启动证据完整的五档 setup。"""
     matrices = {}
     identity = None
+    environment_identity = None
     for setup, directory in SETUPS.items():
         run_dir = root / directory
         run_manifest = json.loads((run_dir / "run-manifest.json").read_text(encoding="utf-8"))
@@ -73,6 +74,16 @@ def load_matrices(root):
         environment_digest = hashlib.sha256(environment_path.read_bytes()).hexdigest()
         if environment_digest != run_manifest.get("environment_sha256"):
             raise ValueError(f"{setup} 的环境探针摘要校验失败")
+        environment = json.loads(environment_path.read_text(encoding="utf-8"))
+        current_environment = (
+            tuple(environment.get("effective_cpus") or ()),
+            tuple(environment.get("loaded_modules") or ()),
+            environment.get("cgroup"),
+        )
+        if environment_identity is None:
+            environment_identity = current_environment
+        elif current_environment != environment_identity:
+            raise ValueError(f"{setup} 与其他 setup 的 CPU/cgroup/已加载模块环境不一致")
         source_bundle = Path(run_manifest["source_bundle"])
         source_digest = hashlib.sha256(source_bundle.read_bytes()).hexdigest()
         if source_digest != run_manifest.get("source_bundle_sha256"):

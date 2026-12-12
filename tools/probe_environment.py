@@ -54,6 +54,9 @@ def probe():
         "clk_tck": os.sysconf("SC_CLK_TCK"),
         "boot_id": read("/proc/sys/kernel/random/boot_id"),
         "effective_cpus": sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None,
+        "loaded_modules": sorted(
+            line.split()[0] for line in (read("/proc/modules") or "").splitlines() if line.split()
+        ),
         "cgroup": read("/proc/self/cgroup"),
         "autogroup": read("/proc/self/autogroup"),
         "capabilities": [line for line in (read("/proc/self/status") or "").splitlines() if line.startswith("Cap")],

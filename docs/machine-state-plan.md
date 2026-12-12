@@ -170,7 +170,7 @@ tools/build_kernel_setup.sh /home/frametune/openeuler-kernel-rtg S3-frame-rtg
 tools/build_kernel_setup.sh /home/frametune/openeuler-kernel-rtg S4-frame-rtg-limit
 ```
 
-构建脚本以 S0 发行版 `/boot/config` 生成共同基础 config，不运行 `localmodconfig`，避免与 Vanilla 引入大批无关配置差异；随后按 profile 合并 Kconfig 并验证每个 WALT/RTG 开关，使用独立 localversion，保留 stock 默认启动项，并把 `.config`、镜像摘要和 GRUB entry 写入 `/home/frametune/kernel-setups/<setup>/`。固定的上游源码树不含 Vanilla config 引用的 `certs/openeuler-cert.pem`，因此 S1–S4 统一将 `CONFIG_SYSTEM_TRUSTED_KEYS` 置空；这项相对 S0 的受控差异需在结果边界中披露。每个 kernel 安装后须用完整 menuentry 启动并由 setup verifier 通过，再把真实的 release、config digest、title、entry ID 回填到仓库 manifest；不能照抄旧 VM 的摘要。
+构建脚本从 S0 当前启动内核的 `/boot/config` 生成一次共同 `localmodconfig` 基础 config，只保留这台 VM 当前加载模块及其依赖，避免编译与实验无关的设备驱动；该基础配置随后冻结供 S1–S4 共用，并按 profile 合并 Kconfig、验证 WALT/RTG 开关。每档使用独立 localversion，保留 stock 默认启动项，保存 `.config`、镜像摘要和 GRUB entry 到 `/home/frametune/kernel-setups/<setup>/`。实验环境探针需确认各 setup 的已加载模块集合一致。固定的上游源码树不含 Vanilla config 引用的 `certs/openeuler-cert.pem`，因此 S1–S4 统一将 `CONFIG_SYSTEM_TRUSTED_KEYS` 置空；这项相对 S0 的受控差异需在结果边界中披露。每个 kernel 安装后须用完整 menuentry 启动并由 setup verifier 通过，再把真实的 release、config digest、title、entry ID 回填到仓库 manifest；不能照抄旧 VM 的摘要。
 
 如果需手动切换 kernel，只允许使用 manifest 中完整 GRUB title：
 
