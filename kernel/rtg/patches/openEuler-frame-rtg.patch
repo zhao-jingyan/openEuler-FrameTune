@@ -7,7 +7,7 @@ index beda9129c..0d2f53e71 100644
  #include <linux/fs_struct.h>
  #include <linux/slab.h>
 +#include <linux/sched.h>
-+#ifdef CONFIG_SCHED_RTG
++#ifdef CONFIG_SCHED_RTG_FRAME
 +#include <linux/sched/rtg_ctrl.h>
 +#endif
  #include <linux/sched/autogroup.h>
@@ -27,7 +27,7 @@ index beda9129c..0d2f53e71 100644
  
  #endif
  
-+#ifdef CONFIG_SCHED_RTG
++#ifdef CONFIG_SCHED_RTG_FRAME
 +static const struct file_operations proc_rtg_operations = {
 +	.open		= proc_rtg_open,
 +	.unlocked_ioctl	= proc_rtg_ioctl,
@@ -192,7 +192,7 @@ index beda9129c..0d2f53e71 100644
 +#ifdef CONFIG_ACCESS_TOKENID
 +	ONE("tokenid", S_IRUSR, proc_token_operations),
 +#endif
-+#ifdef CONFIG_SCHED_RTG
++#ifdef CONFIG_SCHED_RTG_FRAME
 +	REG("sched_rtg_ctrl", S_IRUGO|S_IWUGO, proc_rtg_operations),
 +#endif
 +#ifdef CONFIG_SCHED_RTG_DEBUG
