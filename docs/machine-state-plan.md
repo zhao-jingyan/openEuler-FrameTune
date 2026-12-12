@@ -88,3 +88,15 @@ canonical setup、完整 title、menuentry id 和期望配置见 [boot-setup-man
 ## 当前决策
 
 当前不直接清理 VM。下一次对 VM 的写操作应当是一次有备份、可回滚的 clean baseline 重建：先修正 S2 debug 配置并确认 GRUB 生成来源，再清理重复/旧入口，完成五档启动验证，最后创建黄金快照。完成黄金快照后，正式 Phase B 才开始。
+
+## PD 宿主机只读盘点（2026-12-12）
+
+当前 `openEuler-FrameTune` 的宿主参数为：4 vCPU、4096 MiB 内存、32 GiB expanded
+磁盘、ARM64 EFI、shared network、virtio 网卡、3D acceleration 为 highest、vertical
+sync 为 on。Guest Tools 未安装，当前没有 Parallels snapshot。
+
+还发现一个需要在创建黄金快照前处理的路径风险：`prlctl list -i` 报告的 VM 配置路径在
+`/Users/zhaojingyan/.Trash/openEuler-FrameTune.pvm`，但 `hdd0` 镜像路径在
+`/Users/zhaojingyan/Parallels/openEuler-FrameTune.pvm/harddisk.hdd`。在未确认这是
+Parallels 的正常注册状态、并完成可恢复备份前，不移动、删除或重注册该 VM。黄金快照
+应当建立在确认过的稳定 VM 路径上，并把 VM UUID、snapshot ID 和磁盘路径写入实验记录。
