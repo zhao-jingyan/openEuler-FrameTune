@@ -44,6 +44,8 @@ fi
 # 初次构建时清理一次；后续 setup 复用 Kbuild 对象缓存增量重编译。
 cp "$BASE_CONFIG" .config
 "$SOURCE_DIR/scripts/kconfig/merge_config.sh" -m -r .config "$PROFILE"
+# 固定源码包不含发行版 openeuler-cert.pem，候选 setup 统一不嵌入该证书。
+"$SOURCE_DIR/scripts/config" --file .config --set-str SYSTEM_TRUSTED_KEYS ""
 make olddefconfig
 
 check_config() {
