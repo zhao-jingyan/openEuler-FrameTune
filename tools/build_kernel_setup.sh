@@ -10,7 +10,7 @@ SETUP_ID=$2
 REPO_ROOT=$(cd "$(dirname "$0")/.." && pwd)
 PROFILE="$REPO_ROOT/kernel/rtg/setups/$SETUP_ID.config"
 CONFIG_ROOT=/home/frametune/kernel-configs
-BASE_CONFIG="$CONFIG_ROOT/openEuler-6.6.0-132.localmod.config"
+BASE_CONFIG="$CONFIG_ROOT/openEuler-6.6.0-132.stock-base.config"
 ARTIFACT_DIR="/home/frametune/kernel-setups/$SETUP_ID"
 JOBS=${KERNEL_BUILD_JOBS:-2}
 
@@ -37,8 +37,6 @@ if [[ ! -f "$BASE_CONFIG" ]]; then
   }
   make mrproper
   cp "/boot/config-$(uname -r)" .config
-  make olddefconfig
-  make localmodconfig
   make olddefconfig
   cp .config "$BASE_CONFIG"
 fi

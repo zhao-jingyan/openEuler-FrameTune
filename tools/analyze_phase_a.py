@@ -11,9 +11,8 @@ from pathlib import Path
 
 METRICS = (
     ("frame_on_time_ratio", "on-time", 100.0),
-    ("frame_deadline_miss_count", "deadline miss", 1.0),
-    ("frame_unsubmitted_count", "unsubmitted", 1.0),
-    ("frame_late_2_period_count", "late >=2 period", 1.0),
+    ("frame_late_2plus_rate", "late >=2 period rate", 100.0),
+    ("frame_unsubmitted_rate", "unsubmitted rate", 100.0),
     ("request_to_submit_p99_ns", "request→submit p99", 1_000_000.0),
     ("frame_lateness_p99_ns", "frame lateness p99", 1_000_000.0),
     ("frame_max_consecutive_miss", "max consecutive miss", 1.0),
@@ -89,7 +88,33 @@ def load_matrices(root):
             identity = current_identity
         elif current_identity != identity:
             raise ValueError(f"{setup} 与其他 setup 的 VM/source/bench/repetition 身份不一致")
-        matrices[setup] = json.loads(matrix_path.read_text(encoding="utf-8"))
+        matrix = json.loads(matrix_path.read_text(encoding="utf-8"))
+        repetitions = run_manifest.get("repetitions_per_cell")
+        if repetitions != 9:
+            raise ValueError(f"{setup} 的重复次数不是冻结的 9 轮")
+        for scene in SCENES:
+            if scene not in matrix:
+                raise ValueError(f"{setup} 缺少场景 {scene}")
+            records = matrix[scene].get("records", [])
+            for condition in expected_conditions:
+                selected = [row for row in records if row.get("condition") == condition]
+                indexes = [row.get("repetition") for row in selected]
+                if len(selected) != repetitions or sorted(indexes) != list(range(1, repetitions + 1)):
+                    raise ValueError(
+                        f"{setup}/{scene}/{condition} 必须恰有 repetition 1..{repetitions}"
+                    )
+                for row in selected:
+                    if row.get("eligibility", {}).get("performance_comparison") is not True:
+                        raise ValueError(
+                            f"{setup}/{scene}/{condition}/r{row.get('repetition')} "
+                            "未通过 performance_comparison eligibility"
+                        )
+                    if not isinstance(row.get("metrics"), dict):
+                        raise ValueError(f"{setup}/{scene}/{condition} 缺少 metrics")
+            unexpected = sorted({row.get("condition") for row in records} - set(expected_conditions))
+            if unexpected:
+                raise ValueError(f"{setup}/{scene} 出现意外 policy 条件：{unexpected}")
+        matrices[setup] = matrix
     return matrices
 
 
@@ -98,15 +123,18 @@ def _setup_id(short_id):
 
 
 def values(matrix, scene, condition, key):
-    return [
-        row["metrics"].get(key)
-        for row in matrix[scene]["records"]
-        if row["condition"] == condition
-    ]
+    """按 repetition 顺序返回已经通过完整性门槛的逐轮值。"""
+    rows = sorted(
+        (row for row in matrix[scene]["records"] if row["condition"] == condition),
+        key=lambda row: row["repetition"],
+    )
+    return [row["metrics"].get(key) for row in rows]
 
 
 def paired_permutation_pvalue(left, right):
     """对逐轮差值的均值执行双侧精确符号置换检验。"""
+    if len(left) != len(right):
+        raise ValueError("配对置换检验的两组 repetition 数量不一致")
     differences = [
         right_value - left_value
         for left_value, right_value in zip(left, right)
@@ -184,7 +212,7 @@ def effect_value(left, right, scale):
 def format_effect(value, key):
     if value is None:
         return "—"
-    if key == "frame_on_time_ratio":
+    if key.endswith("_ratio") or key.endswith("_rate"):
         return f"{value:+.1f} 个百分点"
     if key.endswith("_ns"):
         return f"{value:+.2f} ms"

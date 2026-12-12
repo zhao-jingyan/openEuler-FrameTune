@@ -170,7 +170,7 @@ tools/build_kernel_setup.sh /home/frametune/openeuler-kernel-rtg S3-frame-rtg
 tools/build_kernel_setup.sh /home/frametune/openeuler-kernel-rtg S4-frame-rtg-limit
 ```
 
-构建脚本从 S0 的本地模块配置产生共同基础 config，按 profile 合并 Kconfig 并验证每个 WALT/RTG 开关，使用独立 localversion，保留 stock 默认启动项，并把 `.config`、镜像摘要和 GRUB entry 写入 `/home/frametune/kernel-setups/<setup>/`。每个 kernel 安装后须用完整 menuentry 启动并由 setup verifier 通过，再把真实的 release、config digest、title、entry ID 回填到仓库 manifest；不能照抄旧 VM 的摘要。
+构建脚本以 S0 发行版 `/boot/config` 生成共同基础 config，不运行 `localmodconfig`，避免与 Vanilla 引入大批无关配置差异；随后按 profile 合并 Kconfig 并验证每个 WALT/RTG 开关，使用独立 localversion，保留 stock 默认启动项，并把 `.config`、镜像摘要和 GRUB entry 写入 `/home/frametune/kernel-setups/<setup>/`。每个 kernel 安装后须用完整 menuentry 启动并由 setup verifier 通过，再把真实的 release、config digest、title、entry ID 回填到仓库 manifest；不能照抄旧 VM 的摘要。
 
 如果需手动切换 kernel，只允许使用 manifest 中完整 GRUB title：
 
