@@ -88,6 +88,9 @@ sudo make install
 
 BOOT_CONFIG="/boot/config-$KERNEL_RELEASE"
 BOOT_IMAGE="/boot/vmlinuz-$KERNEL_RELEASE"
+if [[ ! -f "$BOOT_CONFIG" ]]; then
+  sudo install -m 0644 "$ARTIFACT_DIR/.config" "$BOOT_CONFIG"
+fi
 [[ -f "$BOOT_CONFIG" && -f "$BOOT_IMAGE" ]] || {
   echo "安装后缺少 kernel 或 config：$KERNEL_RELEASE" >&2; exit 3;
 }
