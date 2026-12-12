@@ -78,13 +78,16 @@ def load_matrices(root):
         current_environment = (
             tuple(environment.get("effective_cpus") or ()),
             tuple(environment.get("loaded_modules") or ()),
-            environment.get("cgroup"),
+            tuple(sorted((environment.get("cgroup") or "").splitlines())),
         )
         if environment_identity is None:
             environment_identity = current_environment
         elif current_environment != environment_identity:
             raise ValueError(f"{setup} 与其他 setup 的 CPU/cgroup/已加载模块环境不一致")
         source_bundle = Path(run_manifest["source_bundle"])
+        if not source_bundle.is_file():
+            # 实验 VM 的绝对路径在宿主机不可用时，从随批次归档的同名文件读取。
+            source_bundle = root / source_bundle.name
         source_digest = hashlib.sha256(source_bundle.read_bytes()).hexdigest()
         if source_digest != run_manifest.get("source_bundle_sha256"):
             raise ValueError(f"{setup} 的源码包摘要校验失败")
