@@ -111,7 +111,7 @@ UUID、snapshot ID 和磁盘路径必须写入实验记录。
 
 - VM：`openEuler-FrameTune-clean`，UUID `af9fb72b-a54e-4c12-8620-4a57777000be`；4 vCPU、4096 MiB RAM、64 GiB expanded 磁盘、ARM64 EFI、shared virtio network。Parallels Tools 未安装，因此用 SSH 和 Parallels CLI 管理。
 - 当前 Vanilla：openEuler 24.03 LTS SP3 aarch64，kernel `6.6.0-132.0.0.111.oe2403sp3.aarch64`，`/boot/config` SHA-256 `71ce67178b806e76299a4befb216873a87af38d97268904fe4cd8882be230f56`。S0 启动验收通过。
-- 回退快照 `before-frametune-reinstall-20261212`（ID `{70db83f6-c977-4fe3-a606-9c725a3ed85e}`）只用于重装前恢复，不是实验基线。
+- 回退快照 `before-frametune-reinstall-20261212`（ID `{70db83f6-c977-4fe3-a606-9c725a3ed85e}`）只用于重装前恢复。正式 Phase A 黄金快照 `phase-a-golden-20261212`（ID `{fec85adc-3ebd-44fd-b0f6-a0fa797974a9}`）已在 S0 默认内核、S1–S4 kernel bank、冻结源码包和用户态构建均就绪后创建。
 - 软件环境已装齐：CMake 3.27.9、Ninja 1.11.1、GCC 12.3.1、Qt 6.5.2、Xvfb 1.20.11、trace-cmd 3.2、jsonschema 4.26.0。RPM NEVRA 清单 `/home/frametune/packages-installed.txt` 的 SHA-256 为 `44d106fc6ff6be48bd38f7b4de6e15e9841a022a262c55bd955b38923037d90d`。Qt 程序已构建；S0 单场景 smoke 通过，但不计入 Phase A 正式结果。
 - 固定内核源代码为 openEuler commit `5078a3a23a1e1825ec136485173ec98668cdd640`，FrameTune RTG patch SHA-256 `65e63b6e4573059ea9ac3e805e063067e288c431e2a5dd958d6d5250eee8b8cb`。补丁修正了 `sched_rtg_ctrl` 在 RTG core-only 下未定义实现仍被注册的问题。
 - S1–S4 使用从 S0 当前模块状态生成并冻结的共同 `localmodconfig`，SHA-256 `00db7ad37fcd3657dd0ffb9c75e56952c8c2f6eb2f9689609e0eb2ce215fb258`。该配置有 87 个模块项；各正式 run 会核对已加载模块集合一致。源码树缺少发行版 config 所引用的 `certs/openeuler-cert.pem`，因此候选内核统一将 `CONFIG_SYSTEM_TRUSTED_KEYS` 置空；这是与 S0 明确记录的受控差异。
@@ -125,7 +125,8 @@ UUID、snapshot ID 和磁盘路径必须写入实验记录。
 | S3 Frame RTG limit-off | `6.6.0-frametune-s3-frame-rtg+` | `5bf70a3191043f1e6551b8899fae91e77b3823431f33563af4f2a92065ab2030` | 通过 |
 | S4 Frame RTG limit-on | `6.6.0-frametune-s4-frame-rtg-limit+` | `9ceed0101211379f2a3a72f90c9fc06f0f0af825a78ef212476a242bf0d15d28` | 通过 |
 
-- 正式实验黄金快照尚未建立，Phase A 正式矩阵尚未运行；在建立快照并做一次还原验收前，不把 smoke 或历史数据当作新协议结果。
+- 黄金快照已执行一次 `snapshot-switch` 还原验收；还原后的 kernel release、stock 默认项、S0 config SHA、源码包 SHA 均匹配，Xvfb :99 socket 不存在，且 boot ID 已变化。Phase A 正式矩阵尚未运行，smoke 与历史数据不纳入新协议结果。
+- 黄金快照内冻结的实验源码包为 revision `86346d5c28d6866309ec49877f25c298e5fd1de2`，归档 SHA-256 `28ba7a656c6fedc0a9038b2f5f17da7f9d3799ebcfc34ce07265e5064fac8ff3`；路径 `/home/frametune/frametune-experiment-86346d5c28d6.tar.gz`。正式结果使用该包及快照 ID 作为共同身份。
 
 ## 首次安装后的环境固化
 
