@@ -4,7 +4,7 @@
 
 后续把 Parallels Desktop（PD）虚拟机当作 disposable runner，而不是长期维护的实验主机。实验的可重复性不依赖“这台 VM 过去做过什么”，而依赖一个经过验收的 golden snapshot、仓库中的源码包摘要、canonical boot manifest 和每轮启动证据。
 
-本轮先采用一个方案：**黄金快照加每轮回滚**。暂不直接删除当前 VM 上的 kernel 或 GRUB 入口；先完成一次干净重建和验收，再把验收后的磁盘状态保存为黄金快照。
+本轮先采用一个方案：**新建 clean VM、黄金快照加每轮回滚**。当前 VM 只读封存，不再直接删除其 kernel 或 GRUB 入口；正式实验迁移到新 VM 后，再把新 VM 的验收状态保存为黄金快照。
 
 ## 为什么不能直接把当前 VM 做成基线
 
@@ -87,16 +87,20 @@ canonical setup、完整 title、menuentry id 和期望配置见 [boot-setup-man
 
 ## 当前决策
 
-当前不直接清理 VM。下一次对 VM 的写操作应当是一次有备份、可回滚的 clean baseline 重建：先修正 S2 debug 配置并确认 GRUB 生成来源，再清理重复/旧入口，完成五档启动验证，最后创建黄金快照。完成黄金快照后，正式 Phase B 才开始。
+当前不再把旧 VM 作为正式实验机清理。下一步应使用已有的
+`openEuler-24.03-LTS-SP3-netinst-aarch64-dvd.iso` 新建一台稳定路径下的 clean VM：
+完成 stock 安装、SSH 登录、源码包校验和环境探针后立即创建黄金快照；随后在新 VM 上
+按 manifest 构建/安装五档 kernel，并只保留 canonical 入口。旧 VM 保留为只读历史证据，
+不删除、不重注册、不继续采集正式结果。
 
 ## PD 宿主机只读盘点（2026-12-12）
 
-当前 `openEuler-FrameTune` 的宿主参数为：4 vCPU、4096 MiB 内存、32 GiB expanded
+旧 VM `openEuler-FrameTune` 的宿主参数为：4 vCPU、4096 MiB 内存、32 GiB expanded
 磁盘、ARM64 EFI、shared network、virtio 网卡、3D acceleration 为 highest、vertical
 sync 为 on。Guest Tools 未安装，当前没有 Parallels snapshot。
 
-还发现一个需要在创建黄金快照前处理的路径风险：`prlctl list -i` 报告的 VM 配置路径在
-`/Users/zhaojingyan/.Trash/openEuler-FrameTune.pvm`，但 `hdd0` 镜像路径在
-`/Users/zhaojingyan/Parallels/openEuler-FrameTune.pvm/harddisk.hdd`。在未确认这是
-Parallels 的正常注册状态、并完成可恢复备份前，不移动、删除或重注册该 VM。黄金快照
-应当建立在确认过的稳定 VM 路径上，并把 VM UUID、snapshot ID 和磁盘路径写入实验记录。
+`prlctl list -i` 报告的 VM 配置路径表面上在
+`/Users/zhaojingyan/.Trash/openEuler-FrameTune.pvm`，但该路径是指向
+`/Users/zhaojingyan/Parallels/openEuler-FrameTune.pvm` 的符号链接，实际磁盘位于后者；
+这不是当前主要故障，但新 VM 仍应直接放在稳定路径，不依赖 Trash 符号链接。新 VM 的
+UUID、snapshot ID 和磁盘路径必须写入实验记录。
