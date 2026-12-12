@@ -131,7 +131,7 @@
       "menuentry_id": null,
       "menuentry_title": "openEuler (6.6.0-frametune-s0-matched+) 24.03 (LTS-SP3)",
       "shared_base_config_sha256": "00db7ad37fcd3657dd0ffb9c75e56952c8c2f6eb2f9689609e0eb2ce215fb258",
-      "status": "built_not_boot_verified",
+      "status": "boot_verified",
       "image_sha256": "a381c3851504f8976716bf00fa9041379c50d6249fb435c1eaa5187ed15a9b5a",
       "boot_config_sha256": "022d0812c7e486f6ed4056363af5217a33e4878f2ec46d782d71d36babbad584",
       "build_tools_revision": "dd42d2401dc54d2daf9fd45f4a2e06b4c5d59680",

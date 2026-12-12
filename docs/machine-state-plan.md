@@ -117,9 +117,11 @@ UUID、snapshot ID 和磁盘路径必须写入实验记录。
 
 截至本次更新，VM 为 running，4 vCPU、4096 MiB RAM、64 GiB 磁盘；来宾根分区可用约 33 GiB，
 `/boot` 可用约 302 MiB。stock 是默认 kernel，S1–S4 和新构建的 S0-matched 均已安装；S0-matched
-尚未启动验收。其 release 为 `6.6.0-frametune-s0-matched+`，配置 SHA-256 为
+已启动并通过 verifier。其 release 为 `6.6.0-frametune-s0-matched+`，配置 SHA-256 为
 `022d0812c7e486f6ed4056363af5217a33e4878f2ec46d782d71d36babbad584`，镜像 SHA-256 为
-`a381c3851504f8976716bf00fa9041379c50d6249fb435c1eaa5187ed15a9b5a`。动态 IP 只在连接时从
+`a381c3851504f8976716bf00fa9041379c50d6249fb435c1eaa5187ed15a9b5a`。启动证据
+`results/phase-a-v2-preflight/S0-matched.json` SHA-256 为
+`f70e2e72e284f89339d796a1f7e91ce97e1da80bc6ec918f8b6174b3e536248f`。动态 IP 只在连接时从
 Parallels 查询，不写入批次身份。
 
 这是 2026-12-12 的实机记录；动态 IP 只作本次连接参考，不写入实验身份。
