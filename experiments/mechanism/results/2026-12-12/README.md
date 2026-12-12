@@ -1,6 +1,9 @@
 # 2026-12-12 结果索引
 
-本轮新协议的 Phase A 实测记录：[S0/S4 对照结果](phase-a-s0-s4.md)。
+本轮新协议的 Phase A 实测记录：
+
+- [S0/S4 对照结果](phase-a-s0-s4.md)
+- [S3 Frame RTG limit-off 结果](phase-a-s3.md)
 
 正式交付目录：[frame-matrix](frame-matrix/README.md)
 
