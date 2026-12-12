@@ -7,6 +7,7 @@
 - [S1 WALT 结果](phase-a-s1.md)
 - [S2 RTG core 结果](phase-a-s2.md)
 - [S3 Frame RTG limit-off 结果](phase-a-s3.md)
+- [S3 Frame RTG limit-off clean 重跑结果](phase-a-s3-clean.md)
 
 正式交付目录：[frame-matrix](frame-matrix/README.md)
 

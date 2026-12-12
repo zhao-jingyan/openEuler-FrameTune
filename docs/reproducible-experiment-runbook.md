@@ -195,3 +195,32 @@ test(实验): 记录 S2 RTG core 阶段A结果
 ## 7. 当前实验的迁移动作
 
 现有的 `phase-a-S0`、`phase-a-S3`、`phase-a-S4` 是历史结果，保留用于比较，但它们是在本 runbook 完全落地前运行的，不能假设已经包含 `manifest.json`。从 S2 开始按本文流程执行；如果需要重跑 S0/S3/S4，也使用新的结果目录，不覆盖旧记录。
+
+## 8. 本轮遇到的环境阻碍与处理
+
+2026-12-12 重建 S3 clean kernel 时发现，旧的 debug-on S3 kernel 与新的 debug-off
+kernel 使用了相同的 `CONFIG_LOCALVERSION`，所以 `make install` 复用了同名的
+`/boot/config-6.6.0-framertg-limitoff+`。内核镜像内嵌配置已经是 debug-off，但
+boot 分区上的 config 文件仍显示 `CONFIG_SCHED_RTG_DEBUG=y`，不能直接作为启动证据。
+
+处理步骤：
+
+1. 用 `scripts/extract-ikconfig` 检查实际安装的 kernel image，确认镜像内嵌配置中
+   没有 `CONFIG_SCHED_RTG_DEBUG`。
+2. 将本次构建目录中的 `.config` 显式复制到对应的 `/boot/config-$(make -s
+   kernelrelease)`，并核对两个文件 SHA-256 相同。
+3. 以后如果同一个 VM 上存在相同 release 的旧 kernel，必须在安装后同时检查 kernel
+   image、`/boot/config-*` 和 `uname -r`；更稳妥的做法是为不同实验构建使用唯一的
+   `CONFIG_LOCALVERSION`，避免 boot 文件互相覆盖。
+
+同一次重启后 Xvfb 也不会自动恢复。正式实验前必须重新执行：
+
+```bash
+test -e /tmp/.X11-unix/X99 || \
+  (Xvfb :99 -screen 0 1024x768x24 -nolisten tcp \
+    >/tmp/frametune-xvfb.log 2>&1 &)
+test -e /tmp/.X11-unix/X99
+```
+
+这两类问题都属于“运行前阻断条件”：不能用未确认的 boot config 或缺失的 DISPLAY
+继续采集正式数据。
