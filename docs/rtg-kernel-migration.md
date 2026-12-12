@@ -35,11 +35,13 @@ RTG 已从 OpenHarmony 内核真实移植到 openEuler 6.6，而不是只在用�
 
 ## 内核配置
 
+性能 setup 统一关闭 `CONFIG_SCHED_RTG_DEBUG`；必要的调试构建单独标记，不纳入性能矩阵：
+
 ```text
 CONFIG_SCHED_WALT=y
 CONFIG_SCHED_RTG=y
 CONFIG_SCHED_RTG_FRAME=y
-CONFIG_SCHED_RTG_DEBUG=y
+# CONFIG_SCHED_RTG_DEBUG is not set
 CONFIG_SCHED_RTG_RT_THREAD_LIMIT=y
 # CONFIG_SCHED_RTG_CGROUP is not set
 ```

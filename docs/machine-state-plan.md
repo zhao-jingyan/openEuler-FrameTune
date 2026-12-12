@@ -114,7 +114,11 @@ UUID、snapshot ID 和磁盘路径必须写入实验记录。
 - 当前挂载的是原版网络安装 ISO。Parallels 控制台画面停在 `[anaconda root@localhost /]#`，即安装环境 shell；不是已验收的 openEuler 实验客体。宿主 `prlctl exec` 无法连接，SSH 到邻居 ARP 地址也超时。
 - 需要使用 `/Users/zhaojingyan/Parallels/FrameTune-install/frametune-netinst.iso` 执行 unattended 安装。该 ISO 内含 `/frametune.cfg`，会清空虚拟磁盘、用 DHCP 安装、启用 SSH，并在安装后关机。已先创建重装前快照 `before-frametune-reinstall-20261212`（ID `{70db83f6-c977-4fe3-a606-9c725a3ed85e}`）作为回退点。
 - ISO SHA-256：原版 `openEuler-24.03-LTS-SP3-netinst-aarch64-dvd.iso` 为 `1af4688214c578877ad0b2927a91f851c28c2ae4401de94b1cc27b8152b3ca30`；FrameTune 定制 ISO 为 `6abbe4e336a036e0fd0d3989638cc2fd910c285e1ddb0ea5910aa034427afbb4`。Kickstart 路径 `http/ks.cfg` 与 ISO 内副本内容相同。
-- 以上只完成了安装输入审计。安装完成、首次 SSH、源码/软件依赖、图形链路、内核 setup bank 和快照回滚均尚未验收；因此目前不能运行正式 Phase A。
+- 已完成定制 ISO 安装和首次 SSH。VM UUID 为 `af9fb72b-a54e-4c12-8620-4a57777000be`，安装后当前观测地址 `10.211.55.30`（动态分配，不可固定使用）。重装前回退快照为 `before-frametune-reinstall-20261212`，ID `{70db83f6-c977-4fe3-a606-9c725a3ed85e}`；它不是实验黄金快照。
+- S0 当前启动身份已通过 verifier：stock `6.6.0-132.0.0.111.oe2403sp3.aarch64`，`/boot/config` SHA-256 为 `71ce67178b806e76299a4befb216873a87af38d97268904fe4cd8882be230f56`。
+- 已安装 CMake 3.27.9、Ninja 1.11.1、GCC 12.3.1、Qt 6.5.2、Xvfb 1.20.11、trace-cmd 3.2 和 Python venv 中 jsonschema 4.26.0；完整 RPM NEVRA 清单保存在 VM 的 `/home/frametune/packages-installed.txt`，SHA-256 为 `44d106fc6ff6be48bd38f7b4de6e15e9841a022a262c55bd955b38923037d90d`。
+- 源码 bundle `128821e0e3bd` 已部署，SHA-256 为 `b7094e56dfd54b769cbea0da889aa94ac35c35c3894ac89dd2a3694f1dbd9818`。Qt 用户态程序已成功 CMake/Ninja 构建；Xvfb 下单场景 S0 smoke 通过。该 smoke 不纳入正式矩阵。
+- 固定的 openEuler kernel 源码 commit 已下载，RTG 主补丁 `git apply --check` 和应用成功。S1–S4 尚未构建或启动验收，黄金快照尚未建立，因此仍不可将任何新数据作为正式 Phase A 结论。
 
 ## 首次安装后的环境固化
 
@@ -132,10 +136,11 @@ ssh -o BatchMode=yes -o IdentitiesOnly=yes \
 
 ```sh
 sudo dnf install gcc-c++ cmake ninja-build git python3-pip \
+  bc bison flex elfutils-libelf-devel openssl-devel ncurses-devel dwarves perl rsync \
   qt6-qtbase-devel qt6-qtbase-gui qt6-qtdeclarative-devel qt6-qtshadertools-devel \
   mesa-dri-drivers mesa-libEGL mesa-libGL libxkbcommon-x11 \
-  xorg-x11-server-Xorg xorg-x11-drv-libinput xorg-x11-xauth xorg-x11-xinit \
-  xorg-x11-utils xterm trace-cmd
+  xorg-x11-server-Xorg xorg-x11-server-Xvfb xorg-x11-drv-libinput \
+  xorg-x11-xauth xorg-x11-xinit xorg-x11-utils xterm trace-cmd
 ```
 
 用固定 commit 的源码归档部署源码；在 VM 新目录解压后记录压缩包 SHA-256。构建用户态程序：
@@ -143,6 +148,8 @@ sudo dnf install gcc-c++ cmake ninja-build git python3-pip \
 ```sh
 cmake -S . -B build/root -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
 cmake --build build/root -j2
+python3 -m venv .venv
+.venv/bin/pip install -r requirements-dev.txt
 ```
 
 图形测试使用固定的 Xvfb 参数：
@@ -153,7 +160,23 @@ Xvfb :99 -screen 0 1024x768x24 -nolisten tcp \
 export DISPLAY=:99 QT_QPA_PLATFORM=xcb
 ```
 
-在 VM 关机前，将安装介质及软件包清单、源码归档摘要、Qt/CMake 版本、VM 配置和所需 kernel bank 一并记录。正式 run 前不能依赖 dnf 的浮动仓库结果；应保存安装 RPM NEVRA 列表及仓库元数据/快照标识。每个 kernel setup 的源码 commit、patch、`.config` 和镜像摘要必须与 `configs/boot-setup-manifest.json` 一致。
+在 VM 关机前，将安装介质及软件包清单、源码归档摘要、Qt/CMake 版本、VM 配置和所需 kernel bank 一并记录。正式 run 前不能依赖 dnf 的浮动仓库结果；应保存安装 RPM NEVRA 列表及仓库元数据/快照标识。每个 kernel setup 的源码 commit、patch、`.config` 和镜像摘要必须写入 `configs/boot-setup-manifest.json`，以目标 VM 的首次启动验收结果为准。
+
+
+从 Vanilla stock 启动后，按固定源码 commit 准备并构建候选 kernel：
+
+```sh
+cd /home/frametune/FrameTune-<revision>
+.venv/bin/python tools/verify_boot_setup.py \
+  --manifest configs/boot-setup-manifest.json --setup-id S0-vanilla
+tools/prepare_rtg_kernel_source.sh /home/frametune/openeuler-kernel-rtg
+tools/build_kernel_setup.sh /home/frametune/openeuler-kernel-rtg S1-walt
+tools/build_kernel_setup.sh /home/frametune/openeuler-kernel-rtg S2-rtg-core
+tools/build_kernel_setup.sh /home/frametune/openeuler-kernel-rtg S3-frame-rtg
+tools/build_kernel_setup.sh /home/frametune/openeuler-kernel-rtg S4-frame-rtg-limit
+```
+
+构建脚本从 S0 的本地模块配置产生共同基础 config，按 profile 合并 Kconfig 并验证每个 WALT/RTG 开关，使用独立 localversion，保留 stock 默认启动项，并把 `.config`、镜像摘要和 GRUB entry 写入 `/home/frametune/kernel-setups/<setup>/`。每个 kernel 安装后须用完整 menuentry 启动并由 setup verifier 通过，再把真实的 release、config digest、title、entry ID 回填到仓库 manifest；不能照抄旧 VM 的摘要。
 
 如果需手动切换 kernel，只允许使用 manifest 中完整 GRUB title：
 

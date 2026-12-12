@@ -52,7 +52,7 @@ setup 梯使用独立重复的置换检验；同 setup 的 default/controlled �
 每档内核启动后，在 VM 内从唯一源码包目录运行：
 
 ```sh
-python3 tools/run_phase_a_setup.py \
+.venv/bin/python tools/run_phase_a_setup.py \
   --setup-id S0-vanilla \
   --vm-baseline-id <已验收快照ID> \
   --vm-uuid <Parallels-VM-UUID> \
@@ -385,13 +385,13 @@ setup × scene → primary frame metrics + cost guardrails + confidence
 BATCH=/home/frametune/results/phase-a-20261212-a
 COMMON="--vm-baseline-id <黄金快照ID> --vm-uuid <Parallels-VM-UUID> --source-bundle /home/frametune/frametune-experiment-<revision>.tar.gz"
 
-python3 tools/run_phase_a_setup.py --setup-id S0-vanilla         $COMMON --output "$BATCH/S0-vanilla"
-python3 tools/run_phase_a_setup.py --setup-id S1-walt             $COMMON --output "$BATCH/S1-walt"
-python3 tools/run_phase_a_setup.py --setup-id S2-rtg-core         $COMMON --output "$BATCH/S2-rtg-core"
-python3 tools/run_phase_a_setup.py --setup-id S3-frame-rtg        $COMMON --output "$BATCH/S3-frame-rtg"
-python3 tools/run_phase_a_setup.py --setup-id S4-frame-rtg-limit  $COMMON --output "$BATCH/S4-frame-rtg-limit"
+.venv/bin/python tools/run_phase_a_setup.py --setup-id S0-vanilla         $COMMON --output "$BATCH/S0-vanilla"
+.venv/bin/python tools/run_phase_a_setup.py --setup-id S1-walt             $COMMON --output "$BATCH/S1-walt"
+.venv/bin/python tools/run_phase_a_setup.py --setup-id S2-rtg-core         $COMMON --output "$BATCH/S2-rtg-core"
+.venv/bin/python tools/run_phase_a_setup.py --setup-id S3-frame-rtg        $COMMON --output "$BATCH/S3-frame-rtg"
+.venv/bin/python tools/run_phase_a_setup.py --setup-id S4-frame-rtg-limit  $COMMON --output "$BATCH/S4-frame-rtg-limit"
 
-python3 tools/analyze_phase_a.py --results-root "$BATCH" --output "$BATCH/summary.md"
+.venv/bin/python tools/analyze_phase_a.py --results-root "$BATCH" --output "$BATCH/summary.md"
 ```
 
 每次切换 setup 都必须从相同黄金快照恢复并重新启动目标 kernel；不能在同一个累积运行态
