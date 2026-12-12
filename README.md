@@ -61,7 +61,7 @@ kernel/rtg/patches/openEuler-frame-rtg.patch
 kernel/rtg/config.fragment
 ```
 
-内核构建和迁移资料见 [RTG 内核迁移](docs/rtg-kernel-migration.md)。当前 Parallels 客体仍需完成安装与快照验收，见[实验机器无状态方案](docs/machine-state-plan.md)。
+内核构建和迁移资料见 [RTG 内核迁移](docs/rtg-kernel-migration.md)。当前正式实验使用已验收的 Parallels 黄金快照，见[实验机器无状态方案](docs/machine-state-plan.md)。
 
 ## 实验
 
@@ -71,6 +71,9 @@ kernel/rtg/config.fragment
 旧三层矩阵和 `phase-a-20261212-clean` 属于探索性历史结果；旧批次把发行版 stock kernel 当作 S0，
 不能代表 v2 匹配 setup 梯，也不能与新批次拼接。v2 梯为 `S0-matched → S1 → S2 → S3 → S4`，
 发行版 Vanilla 只作为平台参考。Phase A v2 已新增并验收 S0-matched，在新黄金快照上完成五档共 189 轮首批矩阵；结果与边界见[Phase A v2 初步报告](docs/phase-a-v2-results-2026-12-12.md)。
+
+`phase-a-v2-baseline` 冻结首轮仓库；从同一黄金快照独立复跑使用 `tools/run_parallels_phase_a_repro.sh`。
+持续竞争的分段归因和候选方向见[模块与机制设计](docs/phase-b-module-design.md)。
 
 历史结果：
 
@@ -83,6 +86,9 @@ kernel/rtg/config.fragment
 - [实验方案与 Phase A 协议](docs/experimental-protocol.md)
 - [实验环境无状态方案](docs/machine-state-plan.md)
 - [Phase A v2 首轮结果与初步比较](docs/phase-a-v2-results-2026-12-12.md)
+- [Phase A v2 独立复现](docs/phase-a-v2-reproduction-2026-12-13.md)
+- [Phase B 持续竞争瓶颈与改进方向](docs/phase-b-bottleneck-2026-12-13.md)
+- [Phase B 模块与机制设计](docs/phase-b-module-design.md)
 - [OpenHarmony 机制拆解](docs/openharmony-mechanism-map.md)
 - [测量数据契约](docs/interface-contract.md)
 - [代码边界](docs/code-boundaries.md)

@@ -207,3 +207,16 @@ sudo reboot
 ```
 
 重新 SSH 后先由 `tools/run_phase_a_setup.py` 执行 setup 验收。不要固定写 VM IP、不要用 GRUB 数字序号、不要在 setup 未验收时启动 demo。
+
+## v2 冻结基线的宿主入口
+
+`phase-a-v2-baseline` 绑定首轮报告提交；宿主脚本仍要求 VM 中锁定的 `4c85e46` 源码包及其构建好的 demo，不会拿当前源码覆盖它。脚本逐档恢复快照，用冻结 manifest 的完整 title 一次性启动，核对镜像所在 boot 的内核标识、bench、demo 和源码包摘要。来宾使用快照已带的 `FrameTune-86346d5c28d6/.venv/bin/python`（运行的是 `4c85e46` 的 Python 源码；虚拟环境仅提供依赖），并以 SCP 导出，不要求系统 Python 安装 `jsonschema` 或来宾安装 `tar`。失败不把不完整的目录充当有效数据，也不在导出失败时回滚销毁证据。
+
+```sh
+# 不要在同一 VM 同时跑两个批次，也不要从已存在的批次目录重跑。
+batch=phase-a-v2-repro-YYYYMMDD
+caffeinate -i tools/run_parallels_phase_a_repro.sh "$batch"
+python3 tools/compare_phase_a_batches.py results/phase-a-v2-20261212 "results/$batch"
+```
+
+归因轮单独使用 `tools/run_parallels_phase_b.sh <phase-b-批次标识> <trace-s2|probe-s2|trace-s3|swap-s2>`。仅 trace 批次初始化 tracefs；仅向来宾冻结仓库放入额外的探针入口，不改现有工作负载、内核、镜像、协议或正式指标。任何 `QSG_NO_VSYNC` 与后台权重干预都是分开记名的试验，不能补进正式 Phase A 复现矩阵。
