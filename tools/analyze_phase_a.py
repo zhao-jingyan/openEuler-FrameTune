@@ -75,10 +75,16 @@ def load_matrices(root):
         if environment_digest != run_manifest.get("environment_sha256"):
             raise ValueError(f"{setup} 的环境探针摘要校验失败")
         environment = json.loads(environment_path.read_text(encoding="utf-8"))
+        cgroup_membership = {}
+        for line in (environment.get("cgroup") or "").splitlines():
+            fields = line.split(":", 2)
+            if len(fields) == 3:
+                controllers = tuple(sorted(fields[1].split(",")))
+                cgroup_membership[controllers] = fields[2]
         current_environment = (
             tuple(environment.get("effective_cpus") or ()),
             tuple(environment.get("loaded_modules") or ()),
-            tuple(sorted((environment.get("cgroup") or "").splitlines())),
+            tuple(sorted(cgroup_membership.items())),
         )
         if environment_identity is None:
             environment_identity = current_environment
