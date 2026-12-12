@@ -1,18 +1,20 @@
-# E0：openEuler 目标环境
+# 实验环境
 
-2026-12-10 在 Apple Silicon 上安装并启动独立 Parallels 虚拟机 `openEuler-FrameTune`。客体为 openEuler 24.03 LTS SP3（aarch64），内核 `6.6.0-132.0.0.111.oe2403sp3.aarch64`，4 vCPU、4 GiB 内存、32 GiB 扩展磁盘，页大小 4096 字节，`CLK_TCK=100`。现有 Ubuntu 虚拟机不用于本次验收。
+当前 FrameTune RTG 目标环境：
 
-从[官方 ISO 目录](https://repo.openeuler.org/openEuler-24.03-LTS-SP3/ISO/aarch64/)取 `openEuler-24.03-LTS-SP3-netinst-aarch64-dvd.iso`，与同目录 `.sha256sum` 比对。原版镜像实测校验值为：
+- Parallels ARM64 VM，openEuler 24.03 LTS SP3。
+- 4 vCPU、约 2.8 GiB RAM、3.2 GiB swap。
+- stock 内核：`6.6.0-132.0.0.111.oe2403sp3.aarch64`。
+- RTG 内核：`6.6.0-framertg+`。
+- Qt 6.5.2 Quick，Xvfb `:99`，OpenGL/xcb。
+- 内核源码与构建目录：`/home/frametune/openeuler-kernel-rtg`。
+- FrameTune 构建：`/home/frametune/FrameTune-rtg/build/root`。
 
-```text
-1af4688214c578877ad0b2927a91f851c28c2ae4401de94b1cc27b8152b3ca30  openEuler-24.03-LTS-SP3-netinst-aarch64-dvd.iso
-```
+VM 没有暴露 cpufreq，因此当前实验不能评价 WALT/RTG 的调频、功耗和温升。CPU 是同构 4 vCPU，也不能覆盖大小核 cluster 选择。
 
-本次使用 ARM64 EFI、共享网络、virtio 显卡/网卡与 SATA 扩展磁盘。安装器使用 SP3 的 [aarch64 OS 源](https://repo.openeuler.org/openEuler-24.03-LTS-SP3/OS/aarch64/)；安装完成后断开 ISO，从虚拟硬盘启动。也可在独立空 VM 中使用安装器手动安装。原版镜像与 VM 部署文件保存在仓库之外。
+RTG 内核作为独立 GRUB 项安装，默认项继续指向 stock。实验使用 `grub2-reboot` 设置一次性 `next_entry`；新内核异常时，下一次正常重启仍回到 stock。
 
-## 安装图形和开发依赖
-
-以下依赖已在该客体安装，使用 SP3 的 `OS`、`everything` 与 `update` 仓库：
+依赖：
 
 ```bash
 sudo dnf install gcc-c++ cmake ninja-build git python3-pip \
@@ -22,33 +24,90 @@ sudo dnf install gcc-c++ cmake ninja-build git python3-pip \
   xorg-x11-utils xterm
 ```
 
-客体安装的 `qt6-qtbase` 为 `6.5.2-18.oe2403sp3`，`qt6-qtdeclarative` 为 `6.5.2-2.oe2403sp3`，CMake 3.27.9，GCC 12.3.1，Ninja 1.11.1，Python 3.11.6。
-
-在本地 X11 或 Wayland 会话中运行 demo 即可。E0 使用的是客体本地 Xorg（虚拟控制台 tty7）；SSH 只负责启动命令，窗口渲染到客体连接的 `Virtual-1` 显示器。若空白实验 VM 没有桌面，可在 `:0` 和 tty7 尚未被占用时启动独立 Xorg：
+无桌面时：
 
 ```bash
-umask 077
-touch "$HOME/.Xauthority"
-xauth add :0 . "$(mcookie)"
-sudo systemd-run --unit=frametune-x11 --property=TTYPath=/dev/tty7 \
-  --property=StandardInput=tty -- /usr/bin/Xorg :0 vt7 -nolisten tcp -noreset \
-  -auth "$HOME/.Xauthority"
-export DISPLAY=:0
-export XDG_SESSION_TYPE=x11
-xrandr --current
+Xvfb :99 -screen 0 1024x768x24 -nolisten tcp
+export DISPLAY=:99
+export QT_QPA_PLATFORM=xcb
 ```
 
-虚拟显示器实测为 1400×768、59.95 Hz。`glxinfo -B` 报告 direct rendering、Mesa 24.0.3、`virgl (Apple M3 (Compat))`，并标为加速；这只描述这台客体的图形路径。Qt 首轮运行实际使用 OpenGL 后端，GUI 和 render 角色分别由不同线程承担。VNC、SSH X11 转发和 Qt offscreen 均未用于本次验证。若已有桌面，不另起 Xorg；使用现有图形会话自己的 `DISPLAY` 或 `WAYLAND_DISPLAY`。
+完整内核部署和验证步骤见 [RTG 内核迁移](rtg-kernel-migration.md)。
 
-## 组调度、权限与后续验证
+## Parallels VM 连接记录（2026-12-12）
+
+实验机是 Parallels 中的 `openEuler-FrameTune`，不是宿主机本地 Linux 环境。连接信息
+不能永久写死在文档或脚本中：Parallels Shared Networking 可能在 VM 重启后重新分配
+地址。2026-12-12 的实际状态如下：
+
+- VM 状态：running。
+- 当前地址：`10.211.55.29`。
+- 登录用户：`frametune`。
+- 主机名：`frametune-openeuler`。
+- 当前启动内核：`6.6.0-framertg+`。
+- 已安装的内核：stock `6.6.0-132.0.0.111.oe2403sp3.aarch64` 和 RTG
+  `6.6.0-framertg+`。
+- FrameTune 仓库：`/home/frametune/FrameTune-rtg`。
+- 可执行 demo：`/home/frametune/FrameTune-rtg/build/root/demo/frametune-demo`。
+- `Xvfb` 程序已安装，但本次连接检查没有确认 `:99` 正在运行；开始实验前必须重新
+  检查或启动它。
+
+### 连接和检查命令
+
+先从宿主机读取 Parallels 当前分配的地址，不要直接沿用历史地址：
 
 ```bash
-python3 tools/probe_environment.py
-sudo python3 tools/probe_environment.py
+prlctl list -i --vm-name openEuler-FrameTune | rg '^(Name|State|  IP Addresses)'
 ```
 
-- 该客体可用 CPU 为 0–3。E0 的探针和 runner 由 SSH 启动，进程处于 `sshd.service` 的 cgroup v1 配置，CPU/cpuacct 控制器路径为 `/`，autogroup 的 nice 为 0。后续每轮仍要检查实际组调度条件。
-- 普通用户不能访问 tracefs。`sudo` 下 `/sys/kernel/tracing` 可读，五个所需 sched 事件的 `enable` 均报告可写；`trace_clock` 默认 `[local]`，另有 `mono` 等候选。该检查没有开启事件或修改时钟，K2 的归因验证仍待完成。
-- 通过 `sudo` 启动的独立短命进程对自己执行 nice `0 → -5 → 0`，每一步回读一致。没有对 Qt 线程设置 nice；控制器、异常恢复与竞争对照仍需分别验证。
+然后使用实验用户和本地配置的 VM key 连接。下面的 `VM_IP` 只代表示例地址，执行前
+应替换为上一步读取到的地址：
 
-环境探针输出的是观察值，里面的验证标记不会自动改变。虚拟机上的结果只适用于记录的客体与宿主条件。
+```bash
+VM_IP=10.211.55.29
+VM_USER=frametune
+VM_KEY="$HOME/.ssh/frametune_vm_20261210_ed25519"
+
+ssh -o BatchMode=yes -o PreferredAuthentications=publickey \
+  -o IdentitiesOnly=yes -i "$VM_KEY" \
+  "$VM_USER@$VM_IP"
+```
+
+进入 VM 后，先执行只读检查：
+
+```bash
+hostname
+whoami
+uname -r
+test -x /home/frametune/FrameTune-rtg/build/root/demo/frametune-demo
+command -v Xvfb
+test -e /tmp/.X11-unix/X99
+```
+
+如果 `test -e /tmp/.X11-unix/X99` 失败，在 VM 内启动独立显示：
+
+```bash
+Xvfb :99 -screen 0 1024x768x24 -nolisten tcp >/tmp/frametune-xvfb.log 2>&1 &
+export DISPLAY=:99
+export QT_QPA_PLATFORM=xcb
+```
+
+### 本次阻塞及原因
+
+最初使用的历史地址 `10.211.55.13` 已不再对应这台 VM，因此 TCP 22 端口超时。读取
+Parallels VM 信息后发现实际地址已经变为 `10.211.55.29`。切换地址后，使用旧的
+`parallels` 用户仍然会认证失败；尝试正确的 `frametune` 用户后，现有 key 登录成功。
+
+另外，Parallels Tools 当前未安装，`prlctl exec` 不能作为 VM 内命令执行通道；因此后续
+应优先使用 SSH，只有在 SSH 不可用时才通过 Parallels 控制台人工恢复登录。
+
+### 运行前的最小阻断条件
+
+以下条件全部满足后，才开始 Phase A：
+
+1. `uname -r` 和归档中的 setup ID 一致。
+2. demo 可执行文件存在且能启动。
+3. `DISPLAY=:99` 对应的 Xvfb 或真实显示可用。
+4. 本轮结果目录为空或为新的带日期目录，避免覆盖历史结果。
+5. 先运行 1 轮 smoke，确认 `config.json` 写入 `experiment.setup_id`、
+   `experiment.scene_id` 等协议字段，再启动完整重复实验。

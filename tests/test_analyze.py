@@ -7,7 +7,7 @@ import shutil
 import tempfile
 import unittest
 
-from analyze.main import analyze
+from analyze.main import analyze, app_metrics
 from analyze.phases import phases
 from analyze.revisions import audit
 from tools.validate_run import validate_run
@@ -112,6 +112,42 @@ class AnalyzeRun(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "不符合契约"):
             analyze(self.run)
         self.assertEqual((self.run / "summary.json").read_bytes(), summary)
+
+    def test_frame_deadline_buckets_and_lateness(self):
+        events = []
+        for revision, planned in enumerate((0, 10, 20, 30), start=1):
+            events.append({
+                "event": "UPDATE_REQUEST", "timestamp_ns": planned,
+                "planned_ns": planned, "revision": revision, "stage_id": None,
+                "thread_key": "gui-1",
+            })
+        for revision, submitted in ((1, 8), (2, 32), (3, 45)):
+            events.append({
+                "event": "FRAME_SUBMIT", "timestamp_ns": submitted,
+                "planned_ns": None, "revision": revision, "stage_id": None,
+                "thread_key": "render-1",
+            })
+        config = {
+            "measurement": {"start_at_ns": 0},
+            "workload": {"update_period_ns": 10, "stage_budget_ns": 5},
+        }
+        metrics, reasons = app_metrics(events, config, 0, 40, clean=True, verified=True)
+        self.assertEqual(reasons, [])
+        self.assertEqual(metrics["frame_requested_count"], 4)
+        self.assertEqual(metrics["frame_submitted_count"], 3)
+        self.assertEqual(metrics["frame_on_time_count"], 1)
+        self.assertEqual(metrics["frame_deadline_miss_count"], 3)
+        self.assertEqual(metrics["frame_late_1_period_count"], 0)
+        self.assertEqual(metrics["frame_late_2_period_count"], 2)
+        self.assertEqual(metrics["frame_late_3plus_period_count"], 0)
+        self.assertEqual(metrics["frame_unsubmitted_count"], 1)
+        self.assertEqual(metrics["frame_on_time_ratio"], 0.25)
+        self.assertEqual(metrics["frame_deadline_miss_rate"], 0.75)
+        self.assertEqual(metrics["frame_unsubmitted_rate"], 0.25)
+        self.assertEqual(metrics["frame_late_2plus_rate"], 0.5)
+        self.assertEqual(metrics["frame_lateness_p95_ns"], 15)
+        self.assertEqual(metrics["frame_lateness_p99_ns"], 15)
+        self.assertEqual(metrics["frame_max_consecutive_miss"], 3)
 
 
 if __name__ == "__main__":

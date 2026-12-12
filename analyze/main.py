@@ -76,6 +76,75 @@ def app_metrics(events, config, lower, upper, clean, verified):
         update_coalesced_count=len(coalesced) if clean else None,
         update_unsubmitted_count=len(no_submit - coalesced) if clean else None,
     )
+    period = config["workload"]["update_period_ns"]
+    frame_values = {
+        "frame_period_ns": period,
+        "frame_requested_count": None,
+        "frame_submitted_count": None,
+        "frame_on_time_count": None,
+        "frame_deadline_miss_count": None,
+        "frame_late_1_period_count": None,
+        "frame_late_2_period_count": None,
+        "frame_late_3plus_period_count": None,
+        "frame_unsubmitted_count": None,
+        "frame_on_time_ratio": None,
+        "frame_deadline_miss_rate": None,
+        "frame_unsubmitted_rate": None,
+        "frame_late_2plus_rate": None,
+        "frame_lateness_p95_ns": None,
+        "frame_lateness_p99_ns": None,
+        "frame_max_consecutive_miss": None,
+    }
+    if clean and verified:
+        ordered_requests = sorted(
+            requests, key=lambda row: (row["planned_ns"], row["revision"]))
+        lateness = []
+        on_time = late_1 = late_2 = late_3plus = unsubmitted = 0
+        longest = current = 0
+        for request in ordered_requests:
+            submit = submitted.get(request["revision"])
+            if submit is None:
+                unsubmitted += 1
+                current += 1
+                longest = max(longest, current)
+                continue
+            deadline = request["planned_ns"] + period
+            excess = max(0, submit - deadline)
+            lateness.append(excess)
+            if excess == 0:
+                current = 0
+                on_time += 1
+                continue
+            missed_periods = (excess - 1) // period + 1
+            if missed_periods == 1:
+                late_1 += 1
+            elif missed_periods == 2:
+                late_2 += 1
+            else:
+                late_3plus += 1
+            current += 1
+            longest = max(longest, current)
+        requested = len(ordered_requests)
+        frame_values.update(
+            frame_requested_count=requested,
+            frame_submitted_count=len(lateness),
+            frame_on_time_count=on_time,
+            frame_deadline_miss_count=requested - on_time,
+            frame_late_1_period_count=late_1,
+            frame_late_2_period_count=late_2,
+            frame_late_3plus_period_count=late_3plus,
+            frame_unsubmitted_count=unsubmitted,
+            frame_on_time_ratio=on_time / requested if requested else None,
+            frame_deadline_miss_rate=((requested - on_time) / requested
+                                     if requested else None),
+            frame_unsubmitted_rate=(unsubmitted / requested if requested else None),
+            frame_late_2plus_rate=((late_2 + late_3plus) / requested
+                                   if requested else None),
+            frame_lateness_p95_ns=quantile(lateness, 95),
+            frame_lateness_p99_ns=quantile(lateness, 99),
+            frame_max_consecutive_miss=longest,
+        )
+    metrics.update(frame_values)
     for name, values in (("stage", stages), ("submit_interval", intervals if clean else []),
                          ("request_to_submit", latencies if clean and verified else [])):
         for pct in (95, 99):
@@ -116,6 +185,8 @@ def calculate(data):
     documents, rows = data["documents"], data["records"]
     config, status = documents["config"], documents["status"]
     summary = {key: config[key] for key in ("schema_version", "run_id", "data_origin")}
+    if "experiment" in config:
+        summary["experiment"] = config["experiment"]
     summary.update(analysis_state="failed", metrics=None, thread_metrics=[], eligibility={
         "performance_comparison": False, "request_latency": False, "scheduler_attribution": False,
         "reasons": ["run_not_completed"],
@@ -132,17 +203,7 @@ def calculate(data):
     metrics, reasons = app_metrics(rows["app_events.csv"], config, lower, upper, clean, verified)
     tasks, rate, bg_issue = background_metrics(rows["background.csv"], lower, upper,
                                                config["competition"]["workers"], loss["background"])
-    fixed = config["strategy"]["kind"] == "fixed"
-    calls = rows["control_events.csv"]
-    control_complete = fixed and loss["control"] == 0
-    control_failures = sum(row["outcome"] != "ok" for row in calls)
-    control_cpu = next((ev["details"].get("cpu_time_ns") for ev in reversed(data["lifecycle"])
-                        if ev["module"] == "controller" and ev["event"] == "done"), None)
-    metrics.update(background_tasks=tasks, background_tasks_per_s=rate,
-                   controller_cpu_ns=control_cpu if control_complete and type(control_cpu) is int
-                   and 0 <= control_cpu < 2**63 else None,
-                   control_call_count=len(calls) if control_complete else None,
-                   control_failure_count=control_failures if control_complete else None)
+    metrics.update(background_tasks=tasks, background_tasks_per_s=rate)
     threads, timeline, sched_issue = scheduler_metrics(rows["sched_events.csv"], meta, lower, upper, config, loss)
     restrictions = []
     if config["data_origin"] == "synthetic":
@@ -151,7 +212,7 @@ def calculate(data):
         restrictions.append("experiment_not_frozen")
     if any(value != 0 for value in loss.values()):
         restrictions.append("stream_loss_or_unknown")
-    if control_failures or status["issues"] or any(code not in (0, None) for code in status["exit_codes"].values()):
+    if status["issues"] or any(code not in (0, None) for code in status["exit_codes"].values()):
         restrictions.append("run_has_issues")
     if bg_issue:
         restrictions.append(bg_issue)
