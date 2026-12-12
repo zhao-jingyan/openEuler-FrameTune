@@ -41,7 +41,7 @@ if [[ ! -f "$BASE_CONFIG" ]]; then
   cp .config "$BASE_CONFIG"
 fi
 
-make mrproper
+# 初次构建时清理一次；后续 setup 复用 Kbuild 对象缓存增量重编译。
 cp "$BASE_CONFIG" .config
 "$SOURCE_DIR/scripts/kconfig/merge_config.sh" -m -r .config "$PROFILE"
 make olddefconfig
