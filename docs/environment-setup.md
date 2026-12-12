@@ -4,6 +4,10 @@
 [可重复、clean 的实验执行流程](reproducible-experiment-runbook.md)。本文只保留 VM
 登录、启动、kernel 切换和恢复相关的环境信息。
 
+机器状态回滚和 canonical kernel/GRUB 入口见
+[实验机器无状态方案](machine-state-plan.md)；setup 的完整启动身份以
+[`configs/boot-setup-manifest.json`](../configs/boot-setup-manifest.json) 为准。
+
 当前 FrameTune RTG 目标环境：
 
 - Parallels ARM64 VM，openEuler 24.03 LTS SP3。
@@ -132,12 +136,20 @@ test -e /tmp/.X11-unix/X99 || \
     >/tmp/frametune-xvfb.log 2>&1 &)
 ```
 
-切换到一次性的 GRUB kernel entry 时，在 SSH 中执行：
+切换到一次性的 GRUB kernel entry 时，只允许使用 manifest 中的完整 title；禁止使用
+`grub2-reboot` 的数字编号，因为 `grubby --info=ALL` 的 index 与 GRUB 菜单层级并不
+稳定：
 
 ```bash
-sudo grub2-reboot 0       # S3；具体编号以当前 GRUB 菜单为准
+sudo grub2-reboot \
+  "openEuler (6.6.0-framertg-limitoff+) 24.03 (LTS-SP3)"
+sudo grub2-editenv list
 sudo systemctl reboot
 ```
+
+重启后必须执行 `tools/verify_boot_setup.py` 对应的 VM 内副本，确认
+`uname -r`、`/boot/config-*` 摘要和关键 `CONFIG_SCHED_*` 全部匹配，验证失败时不得
+运行 demo 或采集器。
 
 重启后循环探测 SSH，直到 `uname -r` 返回目标 kernel。stock kernel 始终保留为恢复
 入口；如果目标 kernel 失败，宿主机可以执行 `prlctl reset openEuler-FrameTune`，在

@@ -1,0 +1,85 @@
+{
+  "manifest_version": "frame-tune-boot-setup-v1",
+  "platform": "openEuler-24.03-LTS-SP3-aarch64",
+  "boot_selection": {
+    "method": "grub2-reboot-title",
+    "forbidden_methods": [
+      "grub2-reboot-index",
+      "grubby-index"
+    ]
+  },
+  "setups": {
+    "S0-vanilla": {
+      "description": "Vanilla Euler 基线",
+      "kernel_release": "6.6.0-132.0.0.111.oe2403sp3.aarch64",
+      "menuentry_title": "openEuler (6.6.0-132.0.0.111.oe2403sp3.aarch64) 24.03 (LTS-SP3)",
+      "menuentry_id": "gnulinux-6.6.0-132.0.0.111.oe2403sp3.aarch64-advanced-8529792b-753f-43d9-9982-941d03b7b6c5",
+      "config_sha256": "71ce67178b806e76299a4befb216873a87af38d97268904fe4cd8882be230f56",
+      "expected_config": {
+        "CONFIG_SCHED_WALT": "n",
+        "CONFIG_SCHED_RTG": "n",
+        "CONFIG_SCHED_RTG_FRAME": "n",
+        "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "n",
+        "CONFIG_SCHED_RTG_DEBUG": "n"
+      }
+    },
+    "S1-walt": {
+      "description": "只启用 WALT",
+      "kernel_release": "6.6.0-framertg-walt+",
+      "menuentry_title": "openEuler (6.6.0-framertg-walt+) 24.03 (LTS-SP3)",
+      "menuentry_id": "gnulinux-6.6.0-framertg-walt+-advanced-8529792b-753f-43d9-9982-941d03b7b6c5",
+      "config_sha256": "a87bc2dbf8d208752e63ae56525714e09fdd5c5ac1a993dd6f9f97b2e43ff50c",
+      "expected_config": {
+        "CONFIG_SCHED_WALT": "y",
+        "CONFIG_SCHED_RTG": "n",
+        "CONFIG_SCHED_RTG_FRAME": "n",
+        "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "n",
+        "CONFIG_SCHED_RTG_DEBUG": "n"
+      }
+    },
+    "S2-rtg-core": {
+      "description": "WALT 加 RTG core，不启用 Frame RTG",
+      "kernel_release": "6.6.0-framertg-core+",
+      "menuentry_title": "openEuler (6.6.0-framertg-core+) 24.03 (LTS-SP3)",
+      "menuentry_id": "gnulinux-6.6.0-framertg-core+-advanced-8529792b-753f-43d9-9982-941d03b7b6c5",
+      "config_sha256": null,
+      "expected_config": {
+        "CONFIG_SCHED_WALT": "y",
+        "CONFIG_SCHED_RTG": "y",
+        "CONFIG_SCHED_RTG_FRAME": "n",
+        "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "n",
+        "CONFIG_SCHED_RTG_DEBUG": "n"
+      },
+      "status": "rebuild_required",
+      "status_reason": "当前同名 kernel 的 CONFIG_SCHED_RTG_DEBUG=y，不得进入主性能实验。"
+    },
+    "S3-frame-rtg": {
+      "description": "Frame RTG，不启用 RT_THREAD_LIMIT",
+      "kernel_release": "6.6.0-framertg-limitoff+",
+      "menuentry_title": "openEuler (6.6.0-framertg-limitoff+) 24.03 (LTS-SP3)",
+      "menuentry_id": "gnulinux-6.6.0-framertg-limitoff+-advanced-8529792b-753f-43d9-9982-941d03b7b6c5",
+      "config_sha256": "40ad6c80e3eee58bdf77427dd6ebb870258e5f1bc3d5b303c24a432f5bc5f504",
+      "expected_config": {
+        "CONFIG_SCHED_WALT": "y",
+        "CONFIG_SCHED_RTG": "y",
+        "CONFIG_SCHED_RTG_FRAME": "y",
+        "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "n",
+        "CONFIG_SCHED_RTG_DEBUG": "n"
+      }
+    },
+    "S4-frame-rtg-limit": {
+      "description": "Frame RTG 加 RT_THREAD_LIMIT",
+      "kernel_release": "6.6.0-framertg-clean+",
+      "menuentry_title": "openEuler (6.6.0-framertg-clean+) 24.03 (LTS-SP3)",
+      "menuentry_id": "gnulinux-6.6.0-framertg-clean+-advanced-8529792b-753f-43d9-9982-941d03b7b6c5",
+      "config_sha256": "1ebacaafd0626917d183cb9078b0e514c9250ae381ddd61bd8ff0469c032bb0d",
+      "expected_config": {
+        "CONFIG_SCHED_WALT": "y",
+        "CONFIG_SCHED_RTG": "y",
+        "CONFIG_SCHED_RTG_FRAME": "y",
+        "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "y",
+        "CONFIG_SCHED_RTG_DEBUG": "n"
+      }
+    }
+  }
+}

@@ -4,6 +4,10 @@
 
 ## 1. Clean 的定义
 
+实验 VM 的无状态回滚方案见 [实验机器无状态方案](machine-state-plan.md)。正式矩阵
+只能从经过验收的黄金快照启动；当前 VM 上的历史 kernel 和 GRUB 入口不能自动被视为
+canonical setup。
+
 一次正式实验必须同时满足：
 
 1. 源码来自一个 clean Git revision。源码包由 `tools/make-experiment-bundle.py` 生成，不能直接把工作区目录复制到 VM。
@@ -55,7 +59,9 @@ ssh -i "$VM_KEY" "frametune@$VM_IP" \
        -C /home/frametune/src-<revision> --strip-components=1'
 ```
 
-在内核源码目录执行干净构建。`Sx` 的配置必须来自协议，不允许在 `.config` 上手工临时改一个选项后继续跑：
+在内核源码目录执行干净构建。`Sx` 的配置必须来自协议和
+[`configs/boot-setup-manifest.json`](../configs/boot-setup-manifest.json)，不允许在
+`.config` 上手工临时改一个选项后继续跑：
 
 ```bash
 cd /home/frametune/openeuler-kernel-rtg
@@ -75,7 +81,10 @@ grep -E 'CONFIG_SCHED_(WALT|RTG|RTG_FRAME|RTG_RT_THREAD_LIMIT)=' \
   /boot/config-"$(uname -r)"
 ```
 
-如果内核启动失败，先回到 stock，再修复 GRUB；不要在无法确认内核身份时开始实验。GRUB 自定义 entry 必须包含 boot 分区、root UUID 和 `--unrestricted`，具体恢复流程见 [VM 环境与登录恢复流程](environment-setup.md)。
+如果内核启动失败，先回到 stock，再修复 GRUB；不要在无法确认内核身份时开始实验。
+GRUB 选择只使用 manifest 中的完整 title，不使用数字 index。GRUB 自定义 entry 必须
+包含 boot 分区、root UUID 和 `--unrestricted`，具体恢复流程见
+[VM 环境与登录恢复流程](environment-setup.md)。
 
 ## 4. 阶段 C：VM 登录和运行前检查
 
