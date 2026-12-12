@@ -70,7 +70,7 @@ kernel/rtg/config.fragment
 
 旧三层矩阵和 `phase-a-20261212-clean` 属于探索性历史结果；旧批次把发行版 stock kernel 当作 S0，
 不能代表 v2 匹配 setup 梯，也不能与新批次拼接。v2 梯为 `S0-matched → S1 → S2 → S3 → S4`，
-发行版 Vanilla 只作为平台参考。当前需新增并验收 S0-matched，再建立新黄金快照并重跑完整矩阵。
+发行版 Vanilla 只作为平台参考。Phase A v2 已新增并验收 S0-matched，在新黄金快照上完成五档共 189 轮首批矩阵；结果与边界见[Phase A v2 初步报告](docs/phase-a-v2-results-2026-12-12.md)。
 
 历史结果：
 
@@ -82,6 +82,7 @@ kernel/rtg/config.fragment
 - [RTG 内核迁移与验证](docs/rtg-kernel-migration.md)
 - [实验方案与 Phase A 协议](docs/experimental-protocol.md)
 - [实验环境无状态方案](docs/machine-state-plan.md)
+- [Phase A v2 首轮结果与初步比较](docs/phase-a-v2-results-2026-12-12.md)
 - [OpenHarmony 机制拆解](docs/openharmony-mechanism-map.md)
 - [测量数据契约](docs/interface-contract.md)
 - [代码边界](docs/code-boundaries.md)

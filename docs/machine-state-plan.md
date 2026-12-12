@@ -109,20 +109,21 @@ UUID、snapshot ID 和磁盘路径必须写入实验记录。
 
 ### Phase A v2 更新（2026-12-12）
 
-前一轮 golden snapshot 保存了发行版 stock 与 S1–S4，但 stock 配置与候选内核的共同
-`localmodconfig` 基础有 2,539 个配置项不同，因此它不能作为 setup 梯的匹配 S0。当前 VM
-仍运行 stock，S1–S4 候选内核已安装；S0-matched 尚待构建和启动验收。v2 保留 stock 作为平台
-参考，新增 S0-matched 后再创建新的 golden snapshot；v2 的五档矩阵必须全部从这个新快照恢复，
-旧 `phase-a-20261212-clean` 不并入。
+旧 golden snapshot `phase-a-golden-20261212` 将发行版 stock 与 S1–S4 放在同一 setup 梯中；stock
+与候选 kernel 共用基础配置相比有 2,539 个配置项不同，故不能作为匹配 S0。v2 保留 stock 作平台参考，
+新增 S0-matched，并使用独立 runner-ready snapshot：`phase-a-v2-runner-golden-20261212-4c85e46`
+（`9edff75c-fe5f-47a6-909f-abf5776b0e58`）。
 
-截至本次更新，VM 为 running，4 vCPU、4096 MiB RAM、64 GiB 磁盘；来宾根分区可用约 33 GiB，
-`/boot` 可用约 302 MiB。stock 是默认 kernel，S1–S4 和新构建的 S0-matched 均已安装；S0-matched
-已启动并通过 verifier。其 release 为 `6.6.0-frametune-s0-matched+`，配置 SHA-256 为
+S0-matched release 为 `6.6.0-frametune-s0-matched+`，配置 SHA-256 为
 `022d0812c7e486f6ed4056363af5217a33e4878f2ec46d782d71d36babbad584`，镜像 SHA-256 为
-`a381c3851504f8976716bf00fa9041379c50d6249fb435c1eaa5187ed15a9b5a`。启动证据
+`a381c3851504f8976716bf00fa9041379c50d6249fb435c1eaa5187ed15a9b5a`。它通过启动 verifier；证据
 `results/phase-a-v2-preflight/S0-matched.json` SHA-256 为
-`f70e2e72e284f89339d796a1f7e91ce97e1da80bc6ec918f8b6174b3e536248f`。动态 IP 只在连接时从
-Parallels 查询，不写入批次身份。
+`f70e2e72e284f89339d796a1f7e91ce97e1da80bc6ec918f8b6174b3e536248f`。五档矩阵均从 v2 snapshot
+单独恢复执行，结果身份与初步分析见[Phase A v2 结果报告](phase-a-v2-results-2026-12-12.md)。
+
+实验结束后 VM 已恢复到 v2 golden snapshot 并启动为 stock 默认内核。当前 boot ID 已变化，
+`:99` Xvfb 不存在，guest results 目录为空；S0-matched 与 S1–S4 kernel bank、冻结源码包和 demo
+均保留。VM 为 4 vCPU、4096 MiB RAM、64 GiB 磁盘，动态 IP 仅在连接时查询，不写入批次身份。
 
 这是 2026-12-12 的实机记录；动态 IP 只作本次连接参考，不写入实验身份。
 
@@ -142,8 +143,8 @@ Parallels 查询，不写入批次身份。
 | S3 Frame RTG limit-off | `6.6.0-frametune-s3-frame-rtg+` | `5bf70a3191043f1e6551b8899fae91e77b3823431f33563af4f2a92065ab2030` | 通过 |
 | S4 Frame RTG limit-on | `6.6.0-frametune-s4-frame-rtg-limit+` | `9ceed0101211379f2a3a72f90c9fc06f0f0af825a78ef212476a242bf0d15d28` | 通过 |
 
-- 黄金快照已执行一次 `snapshot-switch` 还原验收；还原后的 kernel release、stock 默认项、S0 config SHA、源码包 SHA 均匹配，Xvfb :99 socket 不存在，且 boot ID 已变化。Phase A 正式矩阵尚未运行，smoke 与历史数据不纳入新协议结果。
-- 黄金快照内冻结的实验源码包为 revision `86346d5c28d6866309ec49877f25c298e5fd1de2`，归档 SHA-256 `28ba7a656c6fedc0a9038b2f5f17da7f9d3799ebcfc34ce07265e5064fac8ff3`；路径 `/home/frametune/frametune-experiment-86346d5c28d6.tar.gz`。正式结果使用该包及快照 ID 作为共同身份。
+- 黄金快照已执行一次 `snapshot-switch` 还原验收；还原后的 kernel release、stock 默认项、S0 config SHA、源码包 SHA 均匹配，Xvfb :99 socket 不存在，且 boot ID 已变化。该快照仅对应旧 Phase A 探索批次；v2 实验使用下文记录的新 snapshot 与匹配基线。
+- 黄金快照内冻结的实验源码包为 revision `86346d5c28d6866309ec49877f25c298e5fd1de2`，归档 SHA-256 `28ba7a656c6fedc0a9038b2f5f17da7f9d3799ebcfc34ce07265e5064fac8ff3`；路径 `/home/frametune/frametune-experiment-86346d5c28d6.tar.gz`。旧探索批次使用该包及旧 snapshot ID；v2 批次身份见上方 Phase A v2 更新。
 
 ## 首次安装后的环境固化
 
