@@ -69,6 +69,70 @@ def stop_requested(channel, timeout=0):
         return True
 
 
+def competition_mode(competition):
+    competition = competition or {}
+    mode = competition.get("mode", "continuous")
+    work_ns = competition.get("burst_work_ns", 20_000_000)
+    idle_ns = competition.get("burst_idle_ns", 80_000_000)
+    phase_stride_ns = competition.get("phase_stride_ns", 0)
+    if mode not in ("continuous", "periodic"):
+        raise ValueError(f"未知后台负载模式：{mode}")
+    if work_ns < 1 or idle_ns < 0 or phase_stride_ns < 0:
+        raise ValueError("后台 burst 参数无效")
+    return mode, work_ns, idle_ns, phase_stride_ns
+
+
+def busy_intervals(start, end, origin, work_ns, idle_ns, phase_ns):
+    """返回按共同起点固定相位的半开工作区间。"""
+    cycle_ns = work_ns + idle_ns
+    first_busy = origin + phase_ns
+    cursor = start
+    while cursor < end:
+        if cursor < first_busy:
+            cursor = min(end, first_busy)
+            continue
+        cycle_index = max(0, (cursor - first_busy) // cycle_ns)
+        cycle_start = first_busy + cycle_index * cycle_ns
+        busy_start = max(cursor, cycle_start)
+        busy_end = min(end, cycle_start + work_ns)
+        if busy_start < busy_end:
+            yield busy_start, busy_end
+        cursor = max(cursor, cycle_start + cycle_ns)
+
+
+def wait_until_or_stop(channel, deadline):
+    while True:
+        observed = now_ns()
+        if observed >= deadline:
+            return False
+        if stop_requested(channel, min((deadline - observed) / 1e9, 0.05)):
+            return True
+
+
+def run_mode(channel, start, end, origin, seed, iterations, samples, competition, worker_id):
+    mode, work_ns, idle_ns, phase_stride_ns = competition_mode(competition)
+    if mode == "continuous":
+        return run_phase(channel, end, seed, iterations, samples)
+
+    first = last = None
+    phase_ns = phase_stride_ns * worker_id
+    for index, (busy_start, busy_end) in enumerate(
+            busy_intervals(start, end, origin, work_ns, idle_ns, phase_ns)):
+        if wait_until_or_stop(channel, busy_start):
+            return first, now_ns(), True
+        segment_first, segment_last, stopped = run_phase(
+            channel, busy_end, seed ^ (index * 0x9E3779B97F4A7C15), iterations, samples)
+        if first is None:
+            first = segment_first
+        if segment_last is not None:
+            last = segment_last
+        if stopped:
+            return first, segment_last, True
+    if wait_until_or_stop(channel, end):
+        return first, now_ns(), True
+    return first, now_ns(), False
+
+
 def run_phase(channel, deadline, seed, iterations, samples=None):
     state = seed
     remaining = iterations
@@ -111,7 +175,7 @@ def scheduling_facts():
     return {"cgroup": cgroup, "autogroup": autogroup}
 
 
-def worker(channel, worker_id, cpus, iterations):
+def worker(channel, worker_id, cpus, iterations, competition=None):
     # 父进程处理整个进程组的停止信号，并通过管道统一停止子进程。
     signal.signal(signal.SIGINT, signal.SIG_IGN)
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
@@ -138,13 +202,17 @@ def worker(channel, worker_id, cpus, iterations):
                 seed = worker_id + 1
                 stopped = False
                 if start < sample_start and observed < sample_start:
-                    first, last, stopped = run_phase(channel, sample_start, seed, iterations)
+                    first, last, stopped = run_mode(
+                        channel, start, sample_start, start, seed, iterations,
+                        None, competition, worker_id)
                     boundaries.update(actual_start_ns=first, actual_end_ns=last if first is not None else None)
                 if not stopped:
                     # 重新从同一 seed 开始，采样校验值不依赖预热完成量。
                     samples = Samples(sample_start, end, lambda row: channel.send(("row", row)))
-                    first, last, _ = run_phase(channel, end, seed, iterations, samples)
-                    samples.close(last)
+                    first, last, _ = run_mode(
+                        channel, sample_start, end, start, seed, iterations,
+                        samples, competition, worker_id)
+                    samples.close(last if last is not None else now_ns())
                     if first is not None:
                         if boundaries["actual_start_ns"] is None:
                             boundaries["actual_start_ns"] = first

@@ -12,7 +12,9 @@ import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
-from runner.background.workload import INTERVAL_NS, MASK, Samples, iterate, worker
+from runner.background.workload import (
+    INTERVAL_NS, MASK, Samples, busy_intervals, competition_mode, iterate, worker,
+)
 from tools.validate_run import SCHEMA_PATH, _check_schema, _read_csv, _read_json
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -49,6 +51,25 @@ class SampleAccounting(unittest.TestCase):
     def test_algorithm_known_answers(self):
         self.assertEqual(iterate(1, 1), 0x6C576FAC43FD007C)
         self.assertEqual(iterate(1, 3), 0xA5FAE1992097AA0E)
+
+
+class BurstSchedule(unittest.TestCase):
+    def test_periodic_intervals_and_worker_phase(self):
+        self.assertEqual(list(busy_intervals(0, 100, 0, 10, 20, 0)),
+                         [(0, 10), (30, 40), (60, 70), (90, 100)])
+        self.assertEqual(list(busy_intervals(0, 100, 0, 10, 20, 20)),
+                         [(20, 30), (50, 60), (80, 90)])
+        self.assertEqual(list(busy_intervals(35, 65, 0, 10, 20, 0)),
+                         [(35, 40), (60, 65)])
+
+    def test_competition_mode_defaults_and_validation(self):
+        self.assertEqual(competition_mode(None), ("continuous", 20_000_000, 80_000_000, 0))
+        self.assertEqual(competition_mode({
+            "mode": "periodic", "burst_work_ns": 10,
+            "burst_idle_ns": 20, "phase_stride_ns": 5,
+        }), ("periodic", 10, 20, 5))
+        with self.assertRaises(ValueError):
+            competition_mode({"mode": "unknown"})
 
 
 class WorkerSchedulingFacts(unittest.TestCase):
@@ -93,14 +114,25 @@ class BackgroundProcess(unittest.TestCase):
         temporary.write_text(json.dumps(self.config), encoding="utf-8")
         temporary.replace(self.run_dir / "config.json")
 
-    def launch(self, workers=2, iterations=4096, warmup=140_000_000, duration=275_000_000):
+    def launch(self, workers=2, iterations=4096, warmup=140_000_000,
+               duration=275_000_000, competition=None):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.run_dir = Path(temp.name)
         self.config = _read_json(ROOT / "fixtures/s0/valid-run/config.json")
+        competition_config = dict(
+            workers=workers,
+            task_iterations=iterations,
+            mode="continuous",
+            burst_work_ns=20_000_000,
+            burst_idle_ns=80_000_000,
+            phase_stride_ns=0,
+        )
+        competition_config.update(competition or {})
         self.config.update(execution={"cpus": self.cpus},
-                           measurement=dict(start_at_ns=None, warmup_ns=warmup, duration_ns=duration),
-                           competition=dict(workers=workers, task_iterations=iterations))
+                           measurement=dict(start_at_ns=None, warmup_ns=warmup,
+                                            duration_ns=duration),
+                           competition=competition_config)
         self.atomic_config()
         self.process = subprocess.Popen([ROOT / "bin/frametune-background", "--run-dir", self.run_dir],
                                         stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
@@ -235,6 +267,25 @@ class BackgroundProcess(unittest.TestCase):
                          ("window_ended", start + 20_000_000, []))
         self.assertGreaterEqual(time.monotonic_ns(), result["sample_end_ns"])
         self.assertEqual(self.rows(), [])
+
+    def test_periodic_burst_covers_window_and_reports_tasks(self):
+        self.launch(workers=1, warmup=0, duration=350_000_000, competition={
+            "mode": "periodic",
+            "burst_work_ns": 20_000_000,
+            "burst_idle_ns": 80_000_000,
+            "phase_stride_ns": 0,
+        })
+        ready = self.ready()
+        self.assertEqual((ready["mode"], ready["burst_work_ns"], ready["burst_idle_ns"]),
+                         ("periodic", 20_000_000, 80_000_000))
+        start = self.start()
+        result = self.finish()
+        rows = self.rows()
+        self.assertEqual((rows[0]["interval_start_ns"], rows[-1]["timestamp_ns"]),
+                         (start, start + 350_000_000))
+        self.assertGreater(sum(row["completed_tasks"] for row in rows), 0)
+        self.assertGreaterEqual(result["workers"][0]["actual_sample_end_ns"],
+                                start + 350_000_000)
 
     def test_stop_cancels_scheduled_start(self):
         self.launch(workers=1)

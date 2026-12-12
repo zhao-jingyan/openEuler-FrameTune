@@ -14,6 +14,8 @@
 #include <QSocketNotifier>
 #include <QTimer>
 
+#include "frametune/linux_rtg.hpp"
+
 #include <algorithm>
 #include <atomic>
 #include <cerrno>
@@ -23,9 +25,11 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <sstream>
 #include <stdexcept>
 #include <thread>
+#include <unordered_set>
 #include <vector>
 
 #include <fcntl.h>
@@ -39,6 +43,159 @@ constexpr auto version = "1.0.0";
 constexpr qint64 nsPerMs = 1'000'000;
 constexpr qint64 maxSlots = 120'000;
 volatile std::sig_atomic_t stopSignal = 0;
+
+class RtgController {
+public:
+    enum class Stage {
+        Build,
+        Render,
+        Submit,
+    };
+
+    explicit RtgController(int gui_tid)
+    {
+        if (!frametune::LinuxRtg::available())
+            throw std::runtime_error("当前内核没有 RTG 控制节点");
+        require(rtg_.enable(), "启用 RTG");
+        const auto group = rtg_.createGroup(frametune::RtgPriorityType::Vip, 5);
+        require(group, "创建 RTG 分组");
+        group_id_ = *group.value;
+        require(rtg_.setFrameAttributes(
+                    group_id_, 60, frametune::RtgPriorityType::Vip),
+                "设置 RTG 帧属性");
+        require(rtg_.addThread(
+                    group_id_, gui_tid, frametune::RtgPriorityType::Vip),
+                "加入 GUI 线程");
+        threads_.insert(gui_tid);
+        joined_threads_ = 1;
+    }
+
+    ~RtgController()
+    {
+        endFrame();
+        rtg_.disable();
+    }
+
+    int groupId() const noexcept { return group_id_; }
+
+    bool ensureThread(int tid)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (threads_.count(tid))
+            return true;
+        const auto result = rtg_.addThread(
+            group_id_, tid, frametune::RtgPriorityType::Vip);
+        if (!result) {
+            setError("加入 RTG 线程", result);
+            return false;
+        }
+        threads_.insert(tid);
+        joined_threads_++;
+        return true;
+    }
+
+    bool beginFrame()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (active_)
+            return true;
+        const auto result = rtg_.beginFrame(0);
+        if (!result) {
+            setError("开始帧", result);
+            return false;
+        }
+        active_ = true;
+        begun_frames_++;
+        return true;
+    }
+
+    bool setStage(Stage stage)
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!active_)
+            return true;
+        const int margin = stage == Stage::Build
+            ? -3
+            : (stage == Stage::Render ? -5 : -13);
+        const auto result = rtg_.setMargin(margin);
+        if (!result) {
+            setError("设置帧阶段裕量", result);
+            return false;
+        }
+        return true;
+    }
+
+    bool endFrame()
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        if (!active_)
+            return true;
+        const auto result = rtg_.endFrame();
+        if (!result) {
+            setError("结束帧", result);
+            return false;
+        }
+        active_ = false;
+        ended_frames_++;
+        return true;
+    }
+
+    std::uint64_t joinedThreads() const
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return joined_threads_;
+    }
+
+    std::uint64_t begunFrames() const
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return begun_frames_;
+    }
+
+    std::uint64_t endedFrames() const
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return ended_frames_;
+    }
+
+    std::string error() const
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        return error_;
+    }
+
+private:
+    template <typename T>
+    void require(const frametune::RtgResult<T>& result, const char* operation)
+    {
+        if (!result) {
+            throw std::runtime_error(
+                std::string(operation) + "失败：" +
+                std::string(frametune::rtg_error_name(result.error)) +
+                "，errno=" + std::to_string(result.system_error));
+        }
+    }
+
+    template <typename T>
+    void setError(const char* operation, const frametune::RtgResult<T>& result)
+    {
+        if (error_.empty()) {
+            error_ = std::string(operation) + "失败：" +
+                std::string(frametune::rtg_error_name(result.error)) +
+                "，errno=" + std::to_string(result.system_error);
+        }
+    }
+
+    frametune::LinuxRtg rtg_;
+    int group_id_{-1};
+    bool active_{};
+    std::uint64_t joined_threads_{};
+    std::uint64_t begun_frames_{};
+    std::uint64_t ended_frames_{};
+    std::unordered_set<int> threads_{};
+    mutable std::mutex mutex_;
+    std::string error_;
+};
 
 qint64 nowNs()
 {
@@ -186,7 +343,8 @@ QString graphicsName(QSGRendererInterface::GraphicsApi api)
 
 class Run : public QObject {
 public:
-    explicit Run(const QString &runDirectory) : directory(runDirectory)
+    Run(const QString &runDirectory, bool rtgEnabled)
+        : directory(runDirectory)
     {
         const auto config = readConfig(directory);
         runId = config.value("run_id").toString();
@@ -219,6 +377,8 @@ public:
         // 基本循环的两个角色使用同一个缓冲区和线程身份。
         gui.events.reserve(gui.events.capacity() + render.events.capacity());
         gui.begin();
+        if (rtgEnabled)
+            rtgController = std::make_unique<RtgController>(int(gui.tid));
 
         window = std::make_unique<QQuickWindow>();
         window->setTitle("FrameTune · waveform-v1");
@@ -245,6 +405,10 @@ public:
         connect(window.get(), &QQuickWindow::beforeRendering, this, [this] {
             if (frame)
                 renderLane().record({nowNs(), RenderBegin, 0, 0, frame});
+            if (rtgController) {
+                rtgController->ensureThread(int(currentTid()));
+                rtgController->setStage(RtgController::Stage::Render);
+            }
         }, Qt::DirectConnection);
         connect(window.get(), &QQuickWindow::afterRendering, this, [this] {
             if (frame)
@@ -298,6 +462,7 @@ private:
     std::unique_ptr<QSocketNotifier> stdinNotifier;
     std::unique_ptr<QQuickWindow> window;
     Waveform *item = nullptr;
+    std::unique_ptr<RtgController> rtgController;
     QByteArray commands;
     std::thread exporter;
     std::atomic<bool> recording{false}, closing{false};
@@ -346,7 +511,9 @@ private:
                     ready = true;
                     lifecycle("ready", {{"version", version}, {"qt_version", qVersion()},
                         {"graphics_backend", backend}, {"render_loop", render.tid ? "threaded" : "basic"},
-                        {"platform", QGuiApplication::platformName()}}, identities());
+                        {"platform", QGuiApplication::platformName()},
+                        {"rtg_group", rtgController ? QJsonValue(rtgController->groupId()) : QJsonValue()}},
+                        identities());
                 }, Qt::QueuedConnection);
             } catch (const std::exception &error) {
                 const QString message = QString::fromUtf8(error.what());
@@ -355,6 +522,11 @@ private:
         }
         if (frame && !frameEnded && paintedRevision) {
             renderLane().record({nowNs(), Submit, 0, paintedRevision, frame});
+            if (rtgController) {
+                rtgController->ensureThread(int(currentTid()));
+                rtgController->setStage(RtgController::Stage::Submit);
+                rtgController->endFrame();
+            }
             frameEnded = true;
         }
     }
@@ -427,6 +599,11 @@ private:
                 recording.store(true, std::memory_order_release);
                 gui.record({time, Request, id, revision, 0, 0, start + (id - 1) * period});
                 gui.record({nowNs(), StageBegin, 0, revision, 0, revision});
+                if (rtgController) {
+                    rtgController->ensureThread(int(currentTid()));
+                    if (rtgController->beginFrame())
+                        rtgController->setStage(RtgController::Stage::Build);
+                }
                 item->compute(seed, id, revision, transforms);
                 gui.record({nowNs(), StageEnd, 0, revision, 0, revision});
                 item->update();
@@ -490,20 +667,49 @@ private:
         stdinNotifier->setEnabled(false);
         recording.store(false, std::memory_order_release);
         closing.store(true, std::memory_order_release);
+        if (rtgController)
+            rtgController->endFrame();
+        if (rtgController && !rtgController->error().empty() &&
+            code == 0 && why.isEmpty()) {
+            why = QString::fromStdString(rtgController->error());
+            code = 6;
+        }
         window.reset(); // 析构结束后渲染线程不再写事件。
         gui.end();
         if (render.tid && !render.exited) {
             render.end(); // 最晚以窗口清理完成作为探针停止的观测边界。
         }
         const auto lost = gui.dropped + render.dropped;
-        exporter = std::thread([this, why, code, lost] {
+        const auto rtg_error = rtgController
+            ? QString::fromStdString(rtgController->error())
+            : QString{};
+        const auto rtg_joined_threads = rtgController
+            ? rtgController->joinedThreads()
+            : 0;
+        const auto rtg_begun_frames = rtgController
+            ? rtgController->begunFrames()
+            : 0;
+        const auto rtg_ended_frames = rtgController
+            ? rtgController->endedFrames()
+            : 0;
+        exporter = std::thread([this, why, code, lost, rtg_error,
+                                rtg_joined_threads, rtg_begun_frames,
+                                rtg_ended_frames] {
             const bool saved = writeCsv(lost);
-            QMetaObject::invokeMethod(this, [this, why, code, lost, saved] {
+            QMetaObject::invokeMethod(this, [this, why, code, lost, saved,
+                                             rtg_error,
+                                             rtg_joined_threads, rtg_begun_frames,
+                                             rtg_ended_frames] {
                 if (!saved || code) {
                     const auto message = saved ? why : (why.isEmpty() ? "应用事件导出失败" : why + "；应用事件导出失败");
                     lifecycle("error", {{"message", message}, {"lost_events", saved ? QJsonValue(lost) : QJsonValue()}});
                 } else {
-                    lifecycle("done", {{"lost_events", lost}}, identities());
+                    lifecycle("done", {{"lost_events", lost},
+                                       {"rtg_error", rtg_error},
+                                       {"rtg_joined_threads", static_cast<qint64>(rtg_joined_threads)},
+                                       {"rtg_begun_frames", static_cast<qint64>(rtg_begun_frames)},
+                                       {"rtg_ended_frames", static_cast<qint64>(rtg_ended_frames)}},
+                              identities());
                 }
                 QCoreApplication::exit(code ? code : (saved ? 0 : 5));
             }, Qt::QueuedConnection);
@@ -519,14 +725,27 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc == 2 && QByteArray(argv[1]) == "--help") {
-        std::puts("frametune-demo --run-dir DIR\n运行固定输入 Qt Quick 波形并导出 v1 应用事件。");
+        std::puts("frametune-demo --run-dir DIR [--rtg]\n"
+                  "运行固定输入 Qt Quick 波形并导出 v1 应用事件；指定 --rtg 时直接驱动 openEuler RTG 内核接口。");
         return 0;
     }
-    if (argc != 3 || QByteArray(argv[1]) != "--run-dir") {
-        std::fputs("用法：frametune-demo --run-dir DIR\n", stderr);
+    QString directory;
+    bool rtgEnabled = false;
+    for (int index = 1; index < argc; ++index) {
+        const QByteArray argument(argv[index]);
+        if (argument == "--run-dir" && index + 1 < argc) {
+            directory = QString::fromLocal8Bit(argv[++index]);
+        } else if (argument == "--rtg") {
+            rtgEnabled = true;
+        } else {
+            std::fputs("用法：frametune-demo --run-dir DIR [--rtg]\n", stderr);
+            return 2;
+        }
+    }
+    if (directory.isEmpty()) {
+        std::fputs("用法：frametune-demo --run-dir DIR [--rtg]\n", stderr);
         return 2;
     }
-    const QString directory = QString::fromLocal8Bit(argv[2]);
     if (qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")) {
         std::fputs("缺少 Linux 图形会话（DISPLAY / WAYLAND_DISPLAY）\n", stderr);
         return 3;
@@ -541,7 +760,7 @@ int main(int argc, char **argv)
         return 3;
     }
     try {
-        Run run(directory);
+        Run run(directory, rtgEnabled);
         return app.exec();
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());

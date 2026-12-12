@@ -8,13 +8,11 @@
   "exit_codes": {
     "demo": 0,
     "collector": 0,
-    "controller": null,
     "background": 0
   },
   "lost_events": {
     "app": 0,
     "scheduler": 0,
-    "control": 0,
     "background": 0
   },
   "issues": []

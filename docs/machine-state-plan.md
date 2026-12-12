@@ -104,3 +104,63 @@ sync 为 on。Guest Tools 未安装，当前没有 Parallels snapshot。
 `/Users/zhaojingyan/Parallels/openEuler-FrameTune.pvm` 的符号链接，实际磁盘位于后者；
 这不是当前主要故障，但新 VM 仍应直接放在稳定路径，不依赖 Trash 符号链接。新 VM 的
 UUID、snapshot ID 和磁盘路径必须写入实验记录。
+
+## 当前 VM 安装审计（2026-12-12）
+
+这是宿主机实时检查，不是目标状态：
+
+- VM：`openEuler-FrameTune-clean`，UUID `af9fb72b-a54e-4c12-8620-4a57777000be`；4 vCPU、4096 MiB RAM、64 GiB expanded 磁盘、ARM64 EFI、shared virtio network。
+- Parallels Tools 未安装；`prlctl snapshot-list` 为空；`prlctl list -i` 没有报告客体 IP。
+- 当前挂载的是原版网络安装 ISO。Parallels 控制台画面停在 `[anaconda root@localhost /]#`，即安装环境 shell；不是已验收的 openEuler 实验客体。宿主 `prlctl exec` 无法连接，SSH 到邻居 ARP 地址也超时。
+- 需要使用 `/Users/zhaojingyan/Parallels/FrameTune-install/frametune-netinst.iso` 执行 unattended 安装。该 ISO 内含 `/frametune.cfg`，会清空虚拟磁盘、用 DHCP 安装、启用 SSH，并在安装后关机。已先创建重装前快照 `before-frametune-reinstall-20261212`（ID `{70db83f6-c977-4fe3-a606-9c725a3ed85e}`）作为回退点。
+- ISO SHA-256：原版 `openEuler-24.03-LTS-SP3-netinst-aarch64-dvd.iso` 为 `1af4688214c578877ad0b2927a91f851c28c2ae4401de94b1cc27b8152b3ca30`；FrameTune 定制 ISO 为 `6abbe4e336a036e0fd0d3989638cc2fd910c285e1ddb0ea5910aa034427afbb4`。Kickstart 路径 `http/ks.cfg` 与 ISO 内副本内容相同。
+- 以上只完成了安装输入审计。安装完成、首次 SSH、源码/软件依赖、图形链路、内核 setup bank 和快照回滚均尚未验收；因此目前不能运行正式 Phase A。
+
+## 首次安装后的环境固化
+
+Kickstart 只安装最小 core、SSH、sudo 和 Python。首次 SSH 后，先动态获取地址并验证公开密钥登录：
+
+```sh
+VM_IP=$(prlctl list -i --vm-name openEuler-FrameTune-clean \
+  | awk '/IP Addresses/ {print $3; exit}')
+ssh -o BatchMode=yes -o IdentitiesOnly=yes \
+  -i "$HOME/.ssh/frametune_vm_20261210_ed25519" "frametune@$VM_IP" \
+  'hostname; whoami; uname -r; ip -br addr'
+```
+
+安装构建、Qt Quick、Xvfb 和 trace 工具：
+
+```sh
+sudo dnf install gcc-c++ cmake ninja-build git python3-pip \
+  qt6-qtbase-devel qt6-qtbase-gui qt6-qtdeclarative-devel qt6-qtshadertools-devel \
+  mesa-dri-drivers mesa-libEGL mesa-libGL libxkbcommon-x11 \
+  xorg-x11-server-Xorg xorg-x11-drv-libinput xorg-x11-xauth xorg-x11-xinit \
+  xorg-x11-utils xterm trace-cmd
+```
+
+用固定 commit 的源码归档部署源码；在 VM 新目录解压后记录压缩包 SHA-256。构建用户态程序：
+
+```sh
+cmake -S . -B build/root -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
+cmake --build build/root -j2
+```
+
+图形测试使用固定的 Xvfb 参数：
+
+```sh
+Xvfb :99 -screen 0 1024x768x24 -nolisten tcp \
+  >/tmp/frametune-xvfb.log 2>&1 &
+export DISPLAY=:99 QT_QPA_PLATFORM=xcb
+```
+
+在 VM 关机前，将安装介质及软件包清单、源码归档摘要、Qt/CMake 版本、VM 配置和所需 kernel bank 一并记录。正式 run 前不能依赖 dnf 的浮动仓库结果；应保存安装 RPM NEVRA 列表及仓库元数据/快照标识。每个 kernel setup 的源码 commit、patch、`.config` 和镜像摘要必须与 `configs/boot-setup-manifest.json` 一致。
+
+如果需手动切换 kernel，只允许使用 manifest 中完整 GRUB title：
+
+```sh
+sudo grub2-reboot '<manifest 中的完整 menuentry title>'
+sudo grub2-editenv list
+sudo reboot
+```
+
+重新 SSH 后先由 `tools/run_phase_a_setup.py` 执行 setup 验收。不要固定写 VM IP、不要用 GRUB 数字序号、不要在 setup 未验收时启动 demo。

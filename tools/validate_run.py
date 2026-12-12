@@ -155,7 +155,7 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
         previous_seq = 0
         missing_sequences = 0
         stream = {"app_events.csv": "app", "sched_events.csv": "scheduler",
-                  "control_events.csv": "control", "background.csv": "background"}[name]
+                  "background.csv": "background"}[name]
         for row in rows:
             check(row["run_id"] == run_id, f"{name}：run_id 不一致")
             check(row["seq"] > previous_seq, f"{name}：seq 必须严格递增")
@@ -186,8 +186,6 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
             required_modules.append("collector")
         if config["competition"]["workers"]:
             required_modules.append("background")
-        if config["strategy"]["kind"] == "fixed":
-            required_modules.append("controller")
         for module in status["exit_codes"]:
             check(status["exit_codes"][module] == (0 if module in required_modules else None),
                   f"{module}：完成运行的退出码与启用配置不一致")
@@ -199,7 +197,6 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
     summary = documents.get("summary")
     app = records["app_events.csv"]
     sched = records["sched_events.csv"]
-    controls = records["control_events.csv"]
     background = records["background.csv"]
     app_clean = status["lost_events"]["app"] == 0
     threads = {}
@@ -337,43 +334,6 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
             allocated = [event[field] for event in app if event["event"] == allocating_event]
             check(allocated == sorted(values), f"{field} 的分配顺序或入口记录不一致")
 
-    current_nice = {key: thread["original_nice"] for key, thread in threads.items()}
-    control_failed = False
-    for event in controls:
-        key = event["thread_key"]
-        check_thread(key, event["call_start_ns"], "control_events.csv")
-        check_thread(key, event["call_end_ns"], "control_events.csv")
-        check(event["request_ns"] <= event["call_start_ns"] <= event["call_end_ns"] == event["timestamp_ns"],
-              "控制调用时间顺序不一致")
-        if event["outcome"] != "ok":
-            control_failed = True
-            check(event["errno"] is None or event["errno"] > 0, "控制失败的 errno 应为正数或空")
-            continue
-        check(event["errno"] in (None, 0), "控制成功却记录非零 errno")
-        check(event["observed_nice"] is not None, "控制成功缺少回读值")
-        if event["operation"] == "read":
-            check(event["requested_nice"] is None, "read 不应请求新 nice")
-        else:
-            check(event["previous_nice"] is not None and event["requested_nice"] is not None, "调参缺少旧值或请求值")
-            check(event["requested_nice"] == event["observed_nice"], "nice 回读值与请求不符")
-            if key in current_nice:
-                check(event["previous_nice"] == current_nice[key], "nice 旧值与控制记录不一致")
-                current_nice[key] = event["observed_nice"]
-                if event["operation"] == "restore":
-                    check(event["requested_nice"] == threads[key]["original_nice"], "恢复值不是线程原值")
-            if event["operation"] == "set":
-                check(config["strategy"]["kind"] == "fixed", "默认策略不应执行 set")
-                check(event["requested_nice"] == config["strategy"]["target_nice"], "固定 nice 与配置不一致")
-    restored = all(value == threads[key]["original_nice"] for key, value in current_nice.items())
-    if complete:
-        check(restored, "完整运行仍存在未恢复的 nice")
-        if config["strategy"]["kind"] == "fixed" and not control_failed:
-            target_keys = {key for key, thread in threads.items()
-                           if set(thread["roles"]) & set(config["strategy"]["target_roles"])}
-            set_keys = {event["thread_key"] for event in controls
-                        if event["operation"] == "set" and event["outcome"] == "ok"}
-            check(bool(target_keys) and target_keys <= set_keys, "固定策略缺少目标线程的成功设置记录")
-
     previous_end = {}
     for sample in background:
         worker = sample["worker_id"]
@@ -400,7 +360,6 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
             check(complete and analyzed and meta is not None, "性能比较需要完整运行和分析")
             check(all(config["frozen"].values()), "性能比较前需冻结工作量、目标和实验协议")
             check(all(value == 0 for value in status["lost_events"].values()), "丢事件或丢失量未知，不能声明完整性能比较")
-            check(not control_failed and restored, "控制权限、设置或恢复失败，不能用于性能比较")
             check(all(value in (0, None) for value in status["exit_codes"].values()) and not status["issues"],
                   "组件退出失败或存在 issues，不能用于性能比较")
         request_valid = bool(meta and app_clean and meta["revision_submission"]["state"] == "verified")

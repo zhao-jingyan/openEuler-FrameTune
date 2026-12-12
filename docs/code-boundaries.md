@@ -1,34 +1,37 @@
-# 代码边界：实现、实验与测试
+# 代码边界
 
-仓库把交付中的机制实现与验证它的代码分开放置。实现代码优先保证清晰的模块职责、稳定接口、生命周期和可维护性；实验代码优先保证目标实验可执行、结果可复核。两者的质量侧重点不同，但不能互相混放或形成反向依赖。
+当前主线是 openEuler 6.6 上的 WALT/Frame RTG 实现与验证。
 
 ## 目录职责
 
-| 目录 | 职责 | 约束 |
-| --- | --- | --- |
-| `src/frametune/` | OpenHarmony 帧感知调度机制在 openEuler 上的正式实现 | 放领域模型、服务、策略、OS 后端和公开接口；不放实验阈值、批次脚本或数据集逻辑 |
-| `experiments/` | 具体实验的批次生成、运行编排和专项离线判定 | 可调用实现和测试台；实验条件、随机化、门槛等只在此层维护 |
-| `tests/` | 自动化测试和测试替身 | 按被测实现或实验工具组织；不承担运行时功能，不混入生产实现包 |
-| `demo/` | 驱动机制实现的可重复 Qt 示例应用 | 作为示例/验证客户端，不承载策略服务或 OS 调度实现 |
-| `runner/`、`collector/`、`analyze/`、`tools/` | 现有通用实验测试台 | 属于验证基础设施，不代表帧感知机制实现；后续仅在接口稳定、确有通用性时提取共用能力 |
-| `controller/` | 旧固定 nice 实验后端 | 属于实验基线控制，不是 OpenHarmony 机制的正式实现；后续可在明确抽象后迁入或替换实现包 |
+| 目录 | 职责 |
+| --- | --- |
+| `kernel/rtg/` | 内核补丁、配置和建议上游版本；不使用用户态模拟替代 |
+| `src/frametune/` | RTG 用户态接口和服务化演进位置 |
+| `demo/` | Qt 固定负载、GUI/Render 帧边界和 `--rtg` 控制 |
+| `experiments/mechanism/` | vanilla 与 RTG 成对比较和冻结结果 |
+| `runner/`、`collector/`、`analyze/`、`tools/` | 通用测量基础设施 |
+| `schemas/` | 测量数据契约 |
+| `tests/` | 当前实现和测量工具的自动化测试 |
 
 ## 依赖方向
 
 ```text
-                 tests/
-                ↙      ↘
-src/frametune/  ←──  experiments/
-       ↑                   ↑
-       └── demo/       runner/ collector/ analyze/ tools/
+kernel/rtg
+    ↑
+src/frametune ← demo
+    ↑
+experiments/mechanism
+    ↑
+runner/collector/analyze/tools
 ```
 
-- `src/frametune/` 不导入 `experiments/`、`tests/`、`runner/`、`analyze/` 或批次专用配置。
-- `experiments/` 可导入实现包、通用测试台和数据校验器；实验判定逻辑不得反向进入实现包。
-- `tests/` 通过公开接口测试实现，通过纯函数/CLI 测试实验工具；替身只放测试代码。
-- `demo/` 作为客户端通过公开协议调用实现，不直接依赖实验脚本内部函数。
-- 实验输出、原始测量与临时诊断继续写入 `runs/`，不写进实现源码目录。
+- 内核补丁不依赖用户态实现。
+- RTG 客户端只封装可探测、可回读的内核 ABI。
+- demo 在 GUI/Render 实际线程上调用 RTG 接口，不把 `BEGIN_FRAME`/`END_FRAME` 转交给无关线程。
+- `experiments/` 负责实验条件、重复次数和结果汇总，不把实验阈值写入实现。
+- `runner/`、`collector/`、`analyze/` 保持通用，不引入 RTG 专属策略代码。
 
-## 现有代码归类
+## 已移除的旧主线
 
-`experiments/batches/run_p1.py`、`experiments/analysis/p1.py` 和 `experiments/analysis/submit_chain.py` 是 K3–K5/F0 专项实验逻辑，已从 `tools/` 和 `analyze/` 中分离。`tests/` 保持独立。`runner/`、`collector/` 和通用分析模块继续作为测试台；在机制实现开工时，新实现从 `src/frametune/` 建立明确接口，不把实验编排直接扩展成常驻系统服务。
+旧 nice 固定策略、K0–K5/F0 批次、阶段 nice 控制器和对应报告已从当前仓库移出。它们不属于当前 RTG 机制实现，也不应继续作为默认后端或文档入口。

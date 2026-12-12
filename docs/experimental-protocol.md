@@ -1,5 +1,73 @@
 # FrameTune 实验方案
 
+> **Phase A v1 执行规范。** 本文与 `configs/e1-heavy.json`、
+> `configs/boot-setup-manifest.json`、`tools/run_phase_a_setup.py` 一起定义唯一口径。
+> 本规范固定的是首轮机制拆分；Phase B/C 段落属于后续候选，未获准入前不得并入 Phase A。
+
+## 固定的首轮实验
+
+- **前台 bench：** `F2-steady-heavy`，Qt Quick 4096 点波形、64 次变换、60 Hz，
+  500 ms warmup，3000 ms 采样；配置 SHA-256 写入每轮 manifest。
+- **后台场景：** `B0-none`（无后台）、`B3-continuous-4`（4 个持续 worker）、
+  `B4-burst-sync-2`（2 个 worker，同步 20 ms 工作 / 80 ms 空闲）。
+- **重复：** 每个 setup×policy×scene 9 轮；每轮重新启动测试进程，按固定方案交替条件；
+  失败轮单独保留，不补写已有目录。
+- **setup 梯：** `S0` Vanilla，`S1` WALT，`S2` WALT+RTG core，
+  `S3` Frame RTG limit-off，`S4` Frame RTG limit-on。
+- **policy：** S0–S2 只跑 default；S3/S4 各跑 default 与 controlled。
+  `controlled` 是相同内核上的增量策略比较，不是另一档 kernel。
+- **有效性前提：** 从指定 VM baseline 启动，setup 启动校验通过，采集环境检查通过；
+  任一项失败则结果状态为 failed，不参与性能统计。
+
+| setup | WALT | RTG core | Frame RTG | RT thread limit | policy |
+| --- | --- | --- | --- | --- | --- |
+| `S0-vanilla` | off | off | off | off | default |
+| `S1-walt` | on | off | off | off | default |
+| `S2-rtg-core` | on | on | off | off | default |
+| `S3-frame-rtg` | on | on | on | off | default / controlled |
+| `S4-frame-rtg-limit` | on | on | on | on | default / controlled |
+
+`SCHED_RTG_DEBUG` 在性能 setup 中统一关闭。当前 `S2` 的历史内核配置不合规且 manifest
+缺少 config 摘要，因此必须重建并验收，不能直接使用旧数据替代。
+
+## 指标和判定
+
+| 类别 | 指标 | 口径 |
+| --- | --- | --- |
+| 主指标 | `frame_deadline_miss_rate` | `(requested - on_time) / requested`；未提交请求算 miss |
+| 主指标 | `frame_on_time_ratio` | `on_time / requested`，与 miss rate 互补 |
+| 尾部 | `frame_lateness_p95/p99_ns` | 已提交帧超过计划截止的时间；按时帧记 0 |
+| 严重程度 | `frame_late_2plus_rate`、`frame_max_consecutive_miss` | 晚至少两周期的比例、连续 miss 最长串 |
+| 完整性 | `frame_unsubmitted_rate`、事件丢失、RTG 错误 | 不合格轮只记失败，不进性能汇总 |
+| 成本 | `background_tasks_per_s` | 同场景后台吞吐；需与帧收益同时报告 |
+| 辅助 | `request_to_submit_p95/p99`、`stage_p95/p99`、提交间隔 | 软件帧路径延迟，不代替主指标 |
+
+每轮先计算指标，再跨轮报告中位数、IQR 和区间；帧级样本不得跨轮拼接计算 headline p99。
+setup 梯使用独立重复的置换检验；同 setup 的 default/controlled 使用同序号配对检验；
+预先定义指标族内做 Holm 校正。统计信号与工程收益分开报告。
+`FRAME_SUBMIT` 是软件提交截止，不是实际显示 presentation feedback。
+
+## 重复执行入口
+
+每档内核启动后，在 VM 内从唯一源码包目录运行：
+
+```sh
+python3 tools/run_phase_a_setup.py \
+  --setup-id S0-vanilla \
+  --vm-baseline-id <已验收快照ID> \
+  --vm-uuid <Parallels-VM-UUID> \
+  --source-bundle /home/frametune/frametune-experiment-<revision>.tar.gz \
+  --output /home/frametune/results/<同批次ID>/S0-vanilla
+```
+
+按 setup ID 逐一执行；每档目录名固定为 `S0-vanilla`、`S1-walt`、`S2-rtg-core`、`S3-frame-rtg`、`S4-frame-rtg-limit`，父目录用唯一批次 ID。入口先校验启动内核和环境，再运行固定三场景、每格 9 轮的矩阵，写出启动证据、
+环境探针、原始矩阵及摘要 manifest。S2 未重建、输入不齐、输出目录已存在时会停止。
+单 setup 完成后，使用 `tools/analyze_phase_a.py` 汇总五个 setup 的结果；报告须明确
+指出缺失或失效 setup，不得静默跳过。
+
+---
+
+
 ## 1. 先把三个概念分开
 
 本项目后续统一使用下面的定义：
@@ -119,7 +187,7 @@ SCHED_WALT
 
 不建议一开始做完整的 `4 × 6 × 7` 全因子矩阵。先用分阶段矩阵：
 
-#### Phase A：机制拆分矩阵
+#### 后续候选：机制拆分扩展矩阵
 
 固定 `F2-steady-heavy`，运行全部七个条件：
 
@@ -129,7 +197,7 @@ F2 × {B0, B3, B4}
 
 这三个后台场景分别代表无竞争、持续饱和、同步突发，足以先回答 WALT/RTG/LIMIT 的机制增量。每格先做 9 轮工程筛选。
 
-#### Phase B：场景覆盖矩阵
+#### 后续候选：场景覆盖矩阵
 
 只保留 `C0`、通过 Phase A 的最佳 RTG 条件和对应的 LIMIT 对照，运行：
 
@@ -142,7 +210,7 @@ F0 × {B0, B3}
 
 这一步覆盖轻/重前台、持续/突发前台、持续/突发后台和空闲态。候选 setup 每格做 15 轮正式验收。
 
-#### Phase C：调度归因矩阵
+#### 后续候选：调度归因矩阵
 
 只在下面四个高价值场景打开 scheduler trace：
 
@@ -308,38 +376,23 @@ setup × scene → primary frame metrics + cost guardrails + confidence
 
 这套方案完成后，才能从“当前整套 RTG 有局部正向信号”推进到“明确哪一个 setup、哪一个 scene、哪一个 metric 上有可重复且可接受代价的优化”。
 
-## 10. Phase A 首轮命令模板
+## 执行命令
 
-Phase A 固定 `F2-steady-heavy`，先使用 `B0-none`、`B3-continuous-4`、`B4-burst-sync-2`。`S0`、`S1`、`S2` 只能运行 `default`，`S3`、`S4` 才运行 `default controlled`：
+每个 setup 在启动对应 kernel 后，均使用 `tools/run_phase_a_setup.py`。每批次先创建唯一
+目录，再依次运行下列 setup；S2 必须先重建为 debug-off 并更新 manifest 中的准确摘要：
 
 ```sh
-# S0 / S1 / S2：无活动 Frame RTG policy
-python3 -m experiments.mechanism.matrix \
-  --config configs/e1-heavy.json \
-  --output "$HOME/frametune-results/phase-a-S0" \
-  --demo-bin build/root/demo/frametune-demo \
-  --setup-id S0-vanilla \
-  --phase-id phase-a \
-  --foreground-id F2-steady-heavy \
-  --scenario no-background \
-  --scenario continuous-4 \
-  --scenario burst-sync \
-  --repetitions 9 \
-  --conditions default
+BATCH=/home/frametune/results/phase-a-20261212-a
+COMMON="--vm-baseline-id <黄金快照ID> --vm-uuid <Parallels-VM-UUID> --source-bundle /home/frametune/frametune-experiment-<revision>.tar.gz"
 
-# S3 / S4：同时比较 inactive 和 active Frame RTG policy
-python3 -m experiments.mechanism.matrix \
-  --config configs/e1-heavy.json \
-  --output "$HOME/frametune-results/phase-a-S4" \
-  --demo-bin build/root/demo/frametune-demo \
-  --setup-id S4-frame-rtg-limit \
-  --phase-id phase-a \
-  --foreground-id F2-steady-heavy \
-  --scenario no-background \
-  --scenario continuous-4 \
-  --scenario burst-sync \
-  --repetitions 9 \
-  --conditions default controlled
+python3 tools/run_phase_a_setup.py --setup-id S0-vanilla         $COMMON --output "$BATCH/S0-vanilla"
+python3 tools/run_phase_a_setup.py --setup-id S1-walt             $COMMON --output "$BATCH/S1-walt"
+python3 tools/run_phase_a_setup.py --setup-id S2-rtg-core         $COMMON --output "$BATCH/S2-rtg-core"
+python3 tools/run_phase_a_setup.py --setup-id S3-frame-rtg        $COMMON --output "$BATCH/S3-frame-rtg"
+python3 tools/run_phase_a_setup.py --setup-id S4-frame-rtg-limit  $COMMON --output "$BATCH/S4-frame-rtg-limit"
+
+python3 tools/analyze_phase_a.py --results-root "$BATCH" --output "$BATCH/summary.md"
 ```
 
-实际执行前必须先确认目标机是 Linux、`frametune-demo` 已构建、Xvfb/真实显示可用，并且当前启动内核的 `.config` 与 setup ID 一致。上述命令只负责用户态矩阵；切换 `S0` 到 `S4` 需要分别启动对应内核，并把内核版本、镜像 digest 和 `.config` 保存到实验归档中。
+每次切换 setup 都必须从相同黄金快照恢复并重新启动目标 kernel；不能在同一个累积运行态
+上连续切换。汇总器会拒绝 VM baseline、源码包、bench 配置、重复次数或启动证据不一致的批次。

@@ -159,7 +159,7 @@ class AlignmentTest(unittest.TestCase):
     def test_global_loss_and_unknown_are_rejected(self):
         status = json.loads((self.run / "status.json").read_bytes())
         for stream, value in (("scheduler", 1), ("scheduler", None), ("app", 1),
-                              ("control", None), ("background", 3)):
+                              ("background", 3)):
             with self.subTest(stream=stream, value=value):
                 self.write_json("status.json", dict(status, lost_events=dict(status["lost_events"], **{stream: value})))
                 self.reject("全局已确认零丢失")

@@ -1,0 +1,2 @@
+# 内核补丁需保留上游源码的空白上下文，避免改动补丁语义。
+kernel/rtg/patches/*.patch -whitespace

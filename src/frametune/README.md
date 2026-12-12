@@ -1,5 +1,22 @@
-# FrameTune 机制实现包
+# FrameTune RTG
 
-本目录是 OpenHarmony 帧感知调度机制在 openEuler 上的正式实现归属。当前只建立代码边界，机制实现尚未开始。
+当前实现提供 openEuler Frame RTG 的用户态控制接口：
 
-开始 M3/M4/M5 时应先确定包/API、进程职责、配置模型和操作系统后端抽象，再添加实现模块。生产实现不得依赖 `experiments/`、`tests/`、`runner/` 或专项实验配置；实验入口和样本数据留在仓库对应的验证目录。
+- 打开 `/proc/self/sched_rtg_ctrl`；
+- 启用和关闭 RTG；
+- 创建和销毁 RTG 组；
+- 添加线程并设置 VIP/普通类型；
+- 设置帧率和优先级属性；
+- 开始帧、设置阶段 margin、结束帧；
+- 查询线程当前组和 RTG 全局状态。
+
+主要文件：
+
+```text
+include/frametune/linux_rtg.hpp
+backend/linux_rtg.cpp
+```
+
+`BEGIN_FRAME` 和 `END_FRAME` 依据调用线程当前所属 RTG 生效，因此必须由 GUI/Render 等目标线程自己调用。
+
+内核实现、ABI 来源、已验证行为和性能边界见 [RTG 迁移文档](../../docs/rtg-kernel-migration.md)。

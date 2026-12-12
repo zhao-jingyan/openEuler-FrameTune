@@ -1,8 +1,11 @@
 # Phase A：S0 Vanilla clean 重跑结果
 
+> 历史数据，仅供探索性比较；该 run 未按当前 VM baseline、源码包摘要和启动验证要求重新验收。
+
+
 运行日期：2026-12-12
 
-本轮按照 [可重复、clean 的实验执行流程](../../../docs/reproducible-experiment-runbook.md)
+本轮按照 [当前 Phase A 协议](../../../docs/experimental-protocol.md)
 运行。VM 为 Parallels openEuler ARM64，stock kernel 为
 `6.6.0-132.0.0.111.oe2403sp3.aarch64`。固定前台为 `F2-steady-heavy`，运行
 `P0-inactive`（CLI 中的 `default`），每个场景 9 轮；warmup 500 ms，采样 3 s。

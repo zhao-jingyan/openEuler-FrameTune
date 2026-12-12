@@ -1,6 +1,9 @@
-# Phase A 统计汇总
+# Phase A 统计汇总（历史结果）
 
-本报告由 `tools/analyze_phase_a.py` 从五个 clean Phase A 的 `matrix.json` 生成。
+> 本报告来自旧 VM 执行流程；未记录统一黄金快照身份，且 S2 的 kernel 配置已知不符合新实验规范。仅作探索性历史证据，不作为新协议下的验收结论。
+
+
+本报告由旧版 `tools/analyze_phase_a.py` 从五档 Phase A 的 `matrix.json` 生成。
 所有 setup 都固定为 `F2-steady-heavy`、9 轮重复；S0–S2 比较 `default`，
 S3/S4 另外比较 `default` 与 `controlled`。
 

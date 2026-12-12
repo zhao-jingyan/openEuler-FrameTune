@@ -138,32 +138,6 @@ class ContractTests(unittest.TestCase):
             "precise": precise,
         }
 
-    def control_row(self, operation="read", outcome="ok", seq=1, **changes):
-        thread = self.read_json("metadata.json")["threads"][0]
-        timestamp = thread["registered_ns"] + 100 * seq
-        row = {
-            "schema_version": "1.0.0",
-            "run_id": self.read_json("config.json")["run_id"],
-            "seq": seq,
-            "timestamp_ns": timestamp,
-            "thread_key": thread["thread_key"],
-            "operation": operation,
-            "previous_nice": thread["original_nice"],
-            "requested_nice": None if operation == "read" else thread["original_nice"],
-            "observed_nice": thread["original_nice"] if outcome == "ok" else None,
-            "request_ns": timestamp - 2,
-            "call_start_ns": timestamp - 1,
-            "call_end_ns": timestamp,
-            "outcome": outcome,
-            "errno": None if outcome == "ok" else 1,
-        }
-        row.update(changes)
-        return row
-
-    def populate_control(self):
-        # 正样例的控制文件只有表头；为逐行测试补一条合法 read。
-        self.write_rows("control_events.csv", [self.control_row()])
-
     def mismatch_submission(self):
         rows = self.read_rows("app_events.csv")
         submit = next(row for row in rows if row["event"] == "FRAME_SUBMIT" and row["frame_id"] == "2")
@@ -226,7 +200,6 @@ class ContractTests(unittest.TestCase):
         for name in SCHEMA["x-csv-files"]:
             with self.subTest(file=name):
                 self.reset_run()
-                self.populate_control()
                 rows = self.read_rows(name)
                 rows[0]["schema_version"] = "999.0.0"
                 self.write_rows(name, rows)
@@ -259,7 +232,6 @@ class ContractTests(unittest.TestCase):
             for mutation in ("missing", "extra"):
                 with self.subTest(file=name, mutation=mutation):
                     self.reset_run()
-                    self.populate_control()
                     with (self.run / name).open(encoding="utf-8", newline="") as handle:
                         rows = list(csv.reader(handle))
                     if mutation == "missing":
@@ -275,7 +247,6 @@ class ContractTests(unittest.TestCase):
             for value in ("1.5", "1e3", "+1", "01", " 1", "NaN", "abc", ""):
                 with self.subTest(file=name, value=value):
                     self.reset_run()
-                    self.populate_control()
                     rows = self.read_rows(name)
                     rows[0]["seq"] = value
                     self.write_rows(name, rows)
@@ -294,7 +265,6 @@ class ContractTests(unittest.TestCase):
         for name in SCHEMA["x-csv-files"]:
             with self.subTest(file=name):
                 self.reset_run()
-                self.populate_control()
                 rows = self.read_rows(name)
                 rows[0]["run_id"] = "another-run"
                 self.write_rows(name, rows)
@@ -305,8 +275,8 @@ class ContractTests(unittest.TestCase):
         self.write_lifecycle(events)
         self.assert_rejected()
 
-    def test_unknown_thread_key_in_app_control_and_summary(self):
-        for name in ("app_events.csv", "control_events.csv", "summary.json"):
+    def test_unknown_thread_key_in_app_and_summary(self):
+        for name in ("app_events.csv", "summary.json"):
             with self.subTest(file=name):
                 self.reset_run()
                 if name == "summary.json":
@@ -315,7 +285,6 @@ class ContractTests(unittest.TestCase):
                     summary["thread_metrics"][0]["thread_key"] = "unknown-thread"
                     self.write_json(name, summary)
                 else:
-                    self.populate_control()
                     rows = self.read_rows(name)
                     rows[0]["thread_key"] = "unknown-thread"
                     self.write_rows(name, rows)
@@ -644,7 +613,7 @@ class ContractTests(unittest.TestCase):
                 self.assert_rejected()
 
     def test_performance_comparison_requires_zero_loss_in_every_stream(self):
-        for stream in ("app", "scheduler", "control", "background"):
+        for stream in ("app", "scheduler", "background"):
             for loss in (1, None):
                 with self.subTest(stream=stream, loss=loss):
                     self.reset_run()
@@ -658,7 +627,7 @@ class ContractTests(unittest.TestCase):
                     self.assert_rejected()
 
     def test_component_failure_or_issues_prevent_performance_comparison(self):
-        for failure in ("demo", "collector", "controller", "background", "issues"):
+        for failure in ("demo", "collector", "background", "issues"):
             with self.subTest(failure=failure):
                 self.reset_run()
                 self.performance_run()
@@ -669,54 +638,6 @@ class ContractTests(unittest.TestCase):
                     status["exit_codes"][failure] = 1
                 self.write_json("status.json", status)
                 self.assert_rejected()
-
-    def test_control_failures_prevent_performance_comparison(self):
-        for outcome in (
-            "permission_denied", "target_exited", "identity_mismatch",
-            "syscall_failed", "verify_failed", "restore_failed",
-        ):
-            with self.subTest(outcome=outcome):
-                self.reset_run()
-                self.performance_run()
-                operation = "restore" if outcome == "restore_failed" else "read"
-                self.write_rows("control_events.csv", [self.control_row(operation, outcome)])
-                # 失败事实可以如实保存，但不能授予性能资格。
-                self.set_flags(performance_comparison=False)
-                self.assert_valid()
-                self.set_flags(performance_comparison=True)
-                self.assert_rejected()
-
-    def test_successful_set_and_restore_can_be_performance_valid(self):
-        self.performance_run()
-        config = self.read_json("config.json")
-        # 此正例只设置 GUI；启用的控制器须报告成功退出。
-        config["strategy"].update(kind="fixed", target_roles=["gui"], target_nice=5)
-        self.write_json("config.json", config)
-        status = self.read_json("status.json")
-        status["exit_codes"]["controller"] = 0
-        self.write_json("status.json", status)
-        self.write_rows("control_events.csv", [
-            self.control_row("set", requested_nice=5, observed_nice=5),
-            self.control_row("restore", seq=2, previous_nice=5),
-        ])
-        self.assert_valid()
-
-    def test_failed_restore_cannot_hide_unrestored_nice_in_completed_run(self):
-        config = self.read_json("config.json")
-        config["strategy"].update(kind="fixed", target_roles=["gui"], target_nice=5)
-        self.write_json("config.json", config)
-        status = self.read_json("status.json")
-        status["exit_codes"]["controller"] = 0
-        self.write_json("status.json", status)
-        self.write_rows("control_events.csv", [
-            self.control_row("set", requested_nice=5, observed_nice=5),
-            self.control_row("restore", "restore_failed", seq=2, previous_nice=5),
-        ])
-        self.assert_rejected()
-        status = self.read_json("status.json")
-        status.update(state="failed", reason="restore_failed")
-        self.write_json("status.json", status)
-        self.assert_valid()
 
     def test_app_loss_prevents_request_latency(self):
         for loss in (1, None):

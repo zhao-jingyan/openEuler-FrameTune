@@ -1,8 +1,11 @@
 # Phase A：S2 RTG core 结果
 
+> 历史数据，仅供探索性比较；该 run 未按当前 VM baseline、源码包摘要和启动验证要求重新验收。
+
+
 运行日期：2026-12-12
 
-本轮按照 [可重复、clean 的实验执行流程](../../../docs/reproducible-experiment-runbook.md)
+本轮按照 [当前 Phase A 协议](../../../docs/experimental-protocol.md)
 运行。VM 为 Parallels openEuler ARM64，kernel 为 `6.6.0-framertg-core+`，启动配置为：
 
 ```text

@@ -7,4 +7,5 @@ endif()
 
 find_package(Qt6 6.4 REQUIRED COMPONENTS Quick)
 find_package(Threads REQUIRED)
+add_subdirectory(src/frametune)
 add_subdirectory(demo)

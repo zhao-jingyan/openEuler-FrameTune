@@ -2,6 +2,7 @@
 """对 Phase A 的 setup 和 policy 对照执行无依赖的精确置换检验。"""
 
 import argparse
+import hashlib
 import itertools
 import json
 import statistics
@@ -20,11 +21,11 @@ METRICS = (
 )
 SCENES = ("no-background", "continuous-4", "burst-sync")
 SETUPS = {
-    "S0": "phase-a-s0",
-    "S1": "phase-a-s1",
-    "S2": "phase-a-s2",
-    "S3": "phase-a-s3-clean",
-    "S4": "phase-a-s4-clean",
+    "S0": "S0-vanilla",
+    "S1": "S1-walt",
+    "S2": "S2-rtg-core",
+    "S3": "S3-frame-rtg",
+    "S4": "S4-frame-rtg-limit",
 }
 LADDER = (("S0→S1", "S0", "S1"), ("S1→S2", "S1", "S2"),
           ("S2→S3", "S2", "S3"), ("S3→S4", "S3", "S4"))
@@ -32,12 +33,68 @@ POLICY = (("S3 P0→P1", "S3"), ("S4 P0→P1", "S4"))
 
 
 def load_matrices(root):
+    """只加载本批次中身份和启动证据完整的五档 setup。"""
     matrices = {}
+    identity = None
     for setup, directory in SETUPS.items():
-        path = root / directory / "matrix.json"
-        data = json.loads(path.read_text(encoding="utf-8"))
-        matrices[setup] = data
+        run_dir = root / directory
+        run_manifest = json.loads((run_dir / "run-manifest.json").read_text(encoding="utf-8"))
+        boot = json.loads((run_dir / "boot-verification.json").read_text(encoding="utf-8"))
+        matrix_manifest = json.loads((run_dir / "matrix/manifest.json").read_text(encoding="utf-8"))
+        if run_manifest.get("status") != "completed" or boot.get("passed") is not True:
+            raise ValueError(f"{setup} 未完成或启动验收失败")
+        if run_manifest.get("setup_id") != _setup_id(setup):
+            raise ValueError(f"{setup} 的 setup_id 不匹配")
+        if matrix_manifest.get("status") != "completed":
+            raise ValueError(f"{setup} 的矩阵未完成")
+        if inputs_setup := matrix_manifest.get("inputs", {}).get("setup_id"):
+            if inputs_setup != _setup_id(setup):
+                raise ValueError(f"{setup} 的矩阵 setup_id 不匹配")
+        else:
+            raise ValueError(f"{setup} 的矩阵缺少 setup_id")
+        expected_conditions = ["default", "controlled"] if setup in ("S3", "S4") else ["default"]
+        inputs = matrix_manifest.get("inputs", {})
+        if inputs.get("conditions") != expected_conditions:
+            raise ValueError(f"{setup} 的 policy 条件不符合 Phase A v1")
+        if inputs.get("scenarios") != list(SCENES):
+            raise ValueError(f"{setup} 的场景不符合 Phase A v1")
+        if inputs.get("repetitions") != run_manifest.get("repetitions_per_cell"):
+            raise ValueError(f"{setup} 的重复次数与 run manifest 不匹配")
+        if inputs.get("config_sha256") != run_manifest.get("experiment_config_sha256"):
+            raise ValueError(f"{setup} 的 bench 配置摘要与 run manifest 不匹配")
+        if boot.get("actual", {}).get("boot_id") != run_manifest.get("boot_id"):
+            raise ValueError(f"{setup} 的启动 ID 与 run manifest 不匹配")
+        if boot.get("actual", {}).get("config_sha256") != run_manifest.get("config_sha256"):
+            raise ValueError(f"{setup} 的 kernel config 摘要与启动证据不匹配")
+        matrix_path = run_dir / "matrix/matrix.json"
+        digest = hashlib.sha256(matrix_path.read_bytes()).hexdigest()
+        if digest != run_manifest.get("matrix_sha256"):
+            raise ValueError(f"{setup} 的 matrix 摘要校验失败")
+        environment_path = run_dir / "environment.json"
+        environment_digest = hashlib.sha256(environment_path.read_bytes()).hexdigest()
+        if environment_digest != run_manifest.get("environment_sha256"):
+            raise ValueError(f"{setup} 的环境探针摘要校验失败")
+        source_bundle = Path(run_manifest["source_bundle"])
+        source_digest = hashlib.sha256(source_bundle.read_bytes()).hexdigest()
+        if source_digest != run_manifest.get("source_bundle_sha256"):
+            raise ValueError(f"{setup} 的源码包摘要校验失败")
+        current_identity = (
+            run_manifest.get("vm_baseline_id"),
+            run_manifest.get("vm_uuid"),
+            run_manifest.get("source_bundle_sha256"),
+            run_manifest.get("experiment_config_sha256"),
+            run_manifest.get("repetitions_per_cell"),
+        )
+        if identity is None:
+            identity = current_identity
+        elif current_identity != identity:
+            raise ValueError(f"{setup} 与其他 setup 的 VM/source/bench/repetition 身份不一致")
+        matrices[setup] = json.loads(matrix_path.read_text(encoding="utf-8"))
     return matrices
+
+
+def _setup_id(short_id):
+    return SETUPS[short_id]
 
 
 def values(matrix, scene, condition, key):
@@ -164,9 +221,8 @@ def render(root, matrices):
     lines = [
         "# Phase A 统计汇总",
         "",
-        "本报告由 `tools/analyze_phase_a.py` 从五个 clean Phase A 的 `matrix.json` 生成。",
-        "所有 setup 都固定为 `F2-steady-heavy`、9 轮重复；S0–S2 比较 `default`，",
-        "S3/S4 另外比较 `default` 与 `controlled`。",
+        "本报告由 `tools/analyze_phase_a.py` 从同一 VM baseline、源码包和 bench 配置的五个验收 run 生成。",
+        "S0–S2 比较 `default`；S3/S4 另比较 `default` 与 `controlled`。",
         "",
         "## 统计口径",
         "",
@@ -174,8 +230,7 @@ def render(root, matrices):
         "- 同一 setup 的 P0→P1 使用相同 repetition 的双侧精确符号置换检验。",
         "- p 值的检验统计量是均值差；表中 effect 是中位数差，更贴近主结果表的报告口径。",
         "- Holm 校正在每个“setup × scene”的 8 个指标族内进行；因此这是局部显著性，",
-        "  不是把所有 setup、scene、metric 混成一个全局结论。跨全部 138 个检验时，",
-        "  没有指标在 Holm 校正后保持显著。",
+        "  不是把所有 setup、scene、metric 混成一个全局结论。",
         "- `p < 0.05` 且 `Holm < 0.05` 才标记为“局部显著”；其余只能称为方向性变化。",
         "",
         "## 局部显著结果",
@@ -228,15 +283,10 @@ def render(root, matrices):
         "",
         "## 结论边界",
         "",
-        "1. 严格按全局多重比较校正，当前没有可以宣称为统计显著的 setup×scene×metric。",
-        "2. 在预先限定为单个 setup×scene 对照的局部指标族内，S3→S4 在 `B0-none` 的",
-        "   on-time 和 deadline miss，以及 S4 的 `B0-none` P0→P1，在本轮达到 Holm<0.05；",
-        "   这些结论不能外推到所有场景，也不能替代后续跨天复现实验。",
-        "3. `B3-continuous-4` 上 S3/S4 的 controlled 条件对 request/frame 尾延迟和连续",
-        "   miss 有明显方向性改善，但当前样本量下未通过局部 Holm 校正；应作为下一轮",
-        "   重复实验的重点，而不是写成已证实显著。",
-        "4. 后台 task/s 必须作为代价指标同时报告；只要帧指标改善而后台吞吐下降，就不能",
-        "   把该 setup 归类为无代价优化。",
+        "1. 本报告按单个 setup×scene 的指标族做 Holm 校正；如需跨全部比较宣称结论，",
+        "   必须额外做全局多重比较校正。",
+        "2. p 值只表示统计证据，不代表工程收益；同时核对尾延迟、连续 miss 与后台吞吐。",
+        "3. 结论仅适用于该 VM baseline、冻结 bench 和本次源码包；跨天复跑后再作稳定性判断。",
         "",
     ]
     return "\n".join(lines)

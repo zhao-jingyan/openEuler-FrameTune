@@ -70,6 +70,22 @@ class RunnerFailures(unittest.TestCase):
                     process.wait(timeout=8)
         self.check_status("interrupted")
 
+    def test_demo_arguments_are_forwarded_before_run_directory(self):
+        self.make_worker(
+            "import json, sys\n"
+            "from pathlib import Path\n"
+            "folder = Path(sys.argv[sys.argv.index('--run-dir') + 1])\n"
+            "Path(folder, 'demo-args.json').write_text(json.dumps(sys.argv[1:]))\n"
+            "print('坏消息', flush=True)\n"
+        )
+        command = [*self.command, "--demo-arg=--rtg"]
+        result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=8)
+        self.assertEqual(result.returncode, 5, result.stderr)
+        run, _ = self.check_status("failed")
+        arguments = json.loads((run / "demo-args.json").read_text())
+        self.assertEqual(arguments[:1], ["--rtg"])
+        self.assertEqual(arguments[1], "--run-dir")
+
 
 if __name__ == "__main__":
     unittest.main()

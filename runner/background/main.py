@@ -75,7 +75,9 @@ class Background:
             if self.signal:
                 break
             parent, child = self.context.Pipe()
-            process = self.context.Process(target=worker, args=(child, worker_id, self.cpus, self.iterations))
+            process = self.context.Process(
+                target=worker,
+                args=(child, worker_id, self.cpus, self.iterations, self.config["competition"]))
             try:
                 process.start()
             except BaseException:
@@ -174,8 +176,13 @@ class Background:
                                   self.ready[worker_id]["pid"], start, count, self.iterations, checksum))
 
     def facts(self):
+        competition = self.config["competition"]
         return dict(algorithm=ALGORITHM, worker_count=self.worker_count, cpus=self.cpus,
-                    task_iterations=self.iterations, interval_ns=INTERVAL_NS)
+                    task_iterations=self.iterations, interval_ns=INTERVAL_NS,
+                    mode=competition.get("mode", "continuous"),
+                    burst_work_ns=competition.get("burst_work_ns", 20_000_000),
+                    burst_idle_ns=competition.get("burst_idle_ns", 80_000_000),
+                    phase_stride_ns=competition.get("phase_stride_ns", 0))
 
     def collect(self):
         startup_deadline = now_ns() + READY_TIMEOUT_NS

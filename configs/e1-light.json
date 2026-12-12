@@ -17,16 +17,15 @@
     "duration_ns": 3000000000
   },
   "strategy": {
-    "kind": "default",
-    "target_roles": [
-      "gui",
-      "render"
-    ],
-    "target_nice": null
+    "kind": "default"
   },
   "competition": {
     "workers": 0,
-    "task_iterations": 1000
+    "task_iterations": 1000,
+    "mode": "continuous",
+    "burst_work_ns": 20000000,
+    "burst_idle_ns": 80000000,
+    "phase_stride_ns": 0
   },
   "execution": {
     "cpus": [
