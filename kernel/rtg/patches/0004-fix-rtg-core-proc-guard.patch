@@ -1,0 +1,12 @@
+diff --git a/fs/proc/base.c b/fs/proc/base.c
+--- a/fs/proc/base.c
++++ b/fs/proc/base.c
+@@ -92,1 +92,1 @@
+-#ifdef CONFIG_SCHED_RTG
++#ifdef CONFIG_SCHED_RTG_FRAME
+@@ -1557,1 +1557,1 @@
+-#ifdef CONFIG_SCHED_RTG
++#ifdef CONFIG_SCHED_RTG_FRAME
+@@ -3734,1 +3734,1 @@
+-#ifdef CONFIG_SCHED_RTG
++#ifdef CONFIG_SCHED_RTG_FRAME

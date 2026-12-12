@@ -1,5 +1,9 @@
 # 实验环境
 
+正式实验的源码冻结、内核冻结、VM 检查和结果目录规则见
+[可重复、clean 的实验执行流程](reproducible-experiment-runbook.md)。本文只保留 VM
+登录、启动、kernel 切换和恢复相关的环境信息。
+
 当前 FrameTune RTG 目标环境：
 
 - Parallels ARM64 VM，openEuler 24.03 LTS SP3。
