@@ -4,8 +4,9 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 source "$repo/tools/parallels_phase_a_vm.sh"
 batch=${1-}
-if [[ $# != 1 || ! $batch =~ ^ui-u2-lp3-[[:alnum:]-]+$ ]]; then
-  echo "用法：bash $0 ui-u2-lp3-<批次标识>" >&2
+mode=${2-}
+if [[ $# -gt 2 || ! $batch =~ ^ui-u2-lp3-[[:alnum:]-]+$ || ( -n $mode && $mode != --with-vanilla ) ]]; then
+  echo "用法：bash $0 ui-u2-lp3-<批次标识> [--with-vanilla]" >&2
   exit 2
 fi
 out="$repo/results/$batch"
@@ -18,23 +19,47 @@ files=(demo/main.cpp tools/run_ui_rtg_matrix.py tools/run_u2_llvmpipe_experiment
 tar -C "$repo" -czf "$out/overlay.tar.gz" "${files[@]}"
 overlay_sha=$(shasum -a 256 "$out/overlay.tar.gz" | awk '{print $1}')
 trap 'rc=$?; trap - EXIT; restore || rc=1; rmdir "$lock" || rc=1; exit "$rc"' EXIT
-boot_setup S3-frame-rtg
-remote "mkdir '$batch'"
-copy_to_guest "$frozen" "$batch/source.tar.gz"
-copy_to_guest "$out/overlay.tar.gz" "$batch/"
-remote "cd '$batch' && printf '%s  %s\n' '$source_sha' source.tar.gz '$overlay_sha' overlay.tar.gz | sha256sum -c &&
-  $guest_python -m tarfile -e source.tar.gz . && $guest_python -m tarfile -e overlay.tar.gz . &&
-  cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j2" |
-  tee "$out/build.log"
+deploy() {
+  remote "mkdir '$batch'"
+  copy_to_guest "$frozen" "$batch/source.tar.gz"
+  copy_to_guest "$out/overlay.tar.gz" "$batch/"
+  remote "cd '$batch' && printf '%s  %s\n' '$source_sha' source.tar.gz '$overlay_sha' overlay.tar.gz | sha256sum -c &&
+    $guest_python -m tarfile -e source.tar.gz . && $guest_python -m tarfile -e overlay.tar.gz ."
+}
+
+prepare() {
+  boot_setup "$1"
+  deploy
+  if [[ ! -f $out/frametune-demo ]]; then
+    remote "cd '$batch' && cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j2" |
+      tee "$out/build.log"
+    copy_from_guest "$batch/build/demo/frametune-demo" "$out/frametune-demo"
+  fi
+  local binary_sha
+  binary_sha=$(shasum -a 256 "$out/frametune-demo" | awk '{print $1}')
+  copy_to_guest "$out/frametune-demo" "$batch/frametune-demo"
+  remote "cd '$batch' && printf '%s  %s\n' '$binary_sha' frametune-demo | sha256sum -c"
+}
 
 run_pair_batch() {
   local label=$1 rc=0
   shift
   remote "cd '$batch' && env -u LD_PRELOAD -u QSG_NO_VSYNC -u FRAMETUNE_SWAP_TRACE \
-    $guest_python -m tools.run_u2_llvmpipe_experiment --output '$label' --demo-bin build/demo/frametune-demo \
+    $guest_python -m tools.run_u2_llvmpipe_experiment --output '$label' --demo-bin ./frametune-demo \
     --source-bundle overlay.tar.gz $*" || rc=$?
   copy_from_guest "$batch/$label" "$out/$label"
   return "$rc"
 }
-run_pair_batch smoke --smoke
-run_pair_batch data
+if [[ $mode == --with-vanilla ]]; then
+  for block in 1 2 3 4; do
+    case $block in
+      1|4) prepare S0-matched ;;
+      2|3) prepare S3-frame-rtg ;;
+    esac
+    run_pair_batch "block-$block" --block "$block"
+  done
+else
+  prepare S3-frame-rtg
+  run_pair_batch smoke --smoke
+  run_pair_batch data
+fi

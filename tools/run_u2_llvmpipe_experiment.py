@@ -2,7 +2,6 @@
 
 import argparse
 import json
-import os
 from pathlib import Path
 from statistics import median
 import sys
@@ -20,6 +19,9 @@ ARMS = ("control", "treatment")
 NAMES = {f"llvmpipe-{i}" for i in range(4)}
 JOIN = NAMES - {"llvmpipe-0"}
 PAIRS = 10
+# 宿主复核的是来宾记录，策略编号和标志位均取 Linux ABI。
+RESET_ON_FORK = 0x40000000
+LINUX_RT_POLICIES = (1, 2)  # SCHED_FIFO、SCHED_RR
 METRICS = ("frame_deadline_miss_rate", "plan_to_submit_p50_ns", "plan_to_submit_p95_ns", "update_skipped_count",
            "frame_unsubmitted_count", "frame_on_time_count", "background_tasks_per_s")
 
@@ -40,8 +42,8 @@ def verify_membership(run, arm):
         a, b = before[name], after[name]
         identity = (ready["pid"], a["tid"], a["starttime_ticks"])
         # sched_getscheduler 也返回 RESET_ON_FORK 标志；实际策略需去掉该位。
-        policy = a["policy"] & ~os.SCHED_RESET_ON_FORK
-        priority_ok = (policy in (os.SCHED_FIFO, os.SCHED_RR) and a["priority"] > 0
+        policy = a["policy"] & ~RESET_ON_FORK
+        priority_ok = (policy in LINUX_RT_POLICIES and a["priority"] > 0
                        if name in targets else a["priority"] == 0)
         if (a["tid"] <= 0 or a["tid"] in used or a["starttime_ticks"] <= 0 or
                 any((row["pid"], row["tid"], row["starttime_ticks"]) != identity for row in (a, b)) or
@@ -49,7 +51,9 @@ def verify_membership(run, arm):
                 not priority_ok):
             raise ValueError(f"{name} 的身份、入组、实际提权或退出证据不符：{a} → {b}")
         used.add(a["tid"])
-    evidence = validate_hints(run, "u2", extra_joined=len(targets))
+    evidence = validate_hints(run, "u0" if arm == "vanilla" else "u2", extra_joined=len(targets))
+    if arm == "vanilla" and group is not None:
+        raise ValueError("vanilla 不应有 RTG 组")
     return dict(renderer=details["mesa_renderer"], before=before, after=after, **evidence)
 
 
@@ -75,11 +79,16 @@ def main():
     cli.add_argument("--demo-bin", type=Path, required=True)
     cli.add_argument("--source-bundle", type=Path, required=True)
     cli.add_argument("--smoke", action="store_true", help="仅验收一对，不算作性能实验")
+    cli.add_argument("--block", type=int, choices=range(1, 5), help="跨内核复验的启动块编号")
     args = cli.parse_args()
+    if args.smoke and args.block:
+        cli.error("复验启动块和预检不能混用")
     output = args.output.resolve()
     output.mkdir(parents=True)
-    pairs = 1 if args.smoke else PAIRS
-    record = dict(scene=SCENE, setup="S3-frame-rtg", variant="U2-LP3", status="running", smoke=args.smoke,
+    pairs = 5 if args.block else 1 if args.smoke else PAIRS
+    vanilla = args.block in (1, 4)
+    setup = "S0-matched" if vanilla else "S3-frame-rtg"
+    record = dict(scene=SCENE, setup=setup, variant="U2-LP3", status="running", smoke=args.smoke, block=args.block,
                   pairs=pairs, demo_sha256=摘要(args.demo_bin), source_bundle_sha256=摘要(args.source_bundle), runs=[])
     display, reference, renderer = None, {}, None
 
@@ -92,18 +101,19 @@ def main():
     try:
         display = 启动显示(output)
         for tool, extra in (("verify_boot_setup", ["--manifest", str(ROOT / "configs/boot-setup-manifest.json"),
-                                                  "--setup-id", "S3-frame-rtg"]), ("probe_environment", [])):
+                                                  "--setup-id", setup]), ("probe_environment", [])):
             运行([sys.executable, "-m", f"tools.{tool}", *extra, "--output", str(output / f"{tool}.json")])
         for i in range(1, pairs + 1):
-            for arm in (ARMS if i % 2 else ARMS[::-1]):
+            for arm in (("vanilla",) if vanilla else ARMS if (i + (args.block == 3)) % 2 else ARMS[::-1]):
                 label = f"{SCENE}-{arm}-{i:02}"
                 config = scene_config(SCENE)
                 config["run_id"] = label
                 path = output / f"{label}.json"
                 path.write_text(json.dumps(config, indent=2) + "\n")
+                rtg_args = [] if vanilla else ["--demo-arg=--rtg-profile", "--demo-arg=u2"]
                 run = Path(运行([sys.executable, "-m", "runner", "--config", str(path), "--output-root",
                                str(output / "runs"), "--demo-bin", str(args.demo_bin.resolve()),
-                               "--demo-arg=--rtg-profile", "--demo-arg=u2", "--demo-arg=--mesa-worker-experiment",
+                               *rtg_args, "--demo-arg=--mesa-worker-experiment",
                                f"--demo-arg={arm}"]).splitlines()[-1])
                 evidence = verify_membership(run, arm)
                 renderer = renderer or evidence["renderer"]
@@ -126,7 +136,8 @@ def main():
                                            config_sha256=摘要(path), k1=k1, rtg=evidence))
                 save()
                 print(f"{label}: {metrics['frame_deadline_miss_count']}/{requested} miss；{skipped} 跳过", flush=True)
-        record["summary"] = pairs_summary(record["runs"], pairs)
+        if not vanilla:
+            record["summary"] = pairs_summary(record["runs"], pairs)
         record["status"] = "completed"
     except Exception as error:
         record.update(status="failed", error=str(error))

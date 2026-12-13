@@ -1,0 +1,114 @@
+"""审核四个启动块，分开报告跨内核比较和同内核配对。"""
+
+import argparse
+from collections import defaultdict
+import json
+from pathlib import Path
+from statistics import median
+
+from experiments.ui_bench import scene_config
+from tools.run_phase_a_setup import 摘要
+from tools.run_u2_llvmpipe_experiment import ARMS, METRICS, SCENE, pairs_summary, verify_membership
+from tools.run_ui_dependency_smoke import helper_values
+from tools.validate_run import validate_run
+
+
+SETUPS = ("S0-matched", "S3-frame-rtg", "S3-frame-rtg", "S0-matched")
+
+
+def expected_order(block):
+    order = []
+    for pair in range(1, 6):
+        arms = ("vanilla",) if block in (1, 4) else ARMS if (pair + (block == 3)) % 2 else ARMS[::-1]
+        order.extend((pair, arm) for arm in arms)
+    return order
+
+
+def summarize(batch):
+    arms = defaultdict(list)
+    paired, boots, runs, helper, renderers = [], [], set(), {}, set()
+    demo, overlay = (摘要(batch / name) for name in ("frametune-demo", "overlay.tar.gz"))
+    for block, setup in enumerate(SETUPS, 1):
+        root = batch / f"block-{block}"
+        report, boot = (json.loads((root / name).read_text()) for name in ("experiment.json", "verify_boot_setup.json"))
+        boot_id = boot["actual"]["boot_id"]
+        if (report["status"], report["scene"], report["setup"], report["block"], report["smoke"],
+                report["pairs"], report["demo_sha256"], report["source_bundle_sha256"]) != (
+                    "completed", SCENE, setup, block, False, 5, demo, overlay):
+            raise ValueError(f"启动块 {block} 身份不符")
+        if not boot["passed"] or boot["setup_id"] != setup or not boot_id or boot_id in boots:
+            raise ValueError(f"启动块 {block} 未通过独立启动验收")
+        boots.append(boot_id)
+        if [(row["pair"], row["arm"]) for row in report["runs"]] != expected_order(block):
+            raise ValueError(f"启动块 {block} 缺轮次或顺序不符")
+        for row in report["runs"]:
+            arm, i = row["arm"], row["pair"]
+            label = f"{SCENE}-{arm}-{i:02}"
+            config = scene_config(SCENE)
+            config["run_id"] = label
+            config_path = root / f"{label}.json"
+            if 摘要(config_path) != row["config_sha256"] or json.loads(config_path.read_text()) != config:
+                raise ValueError(f"{label} 预设场景不一致")
+            path = (root / row["path"]).resolve()
+            if not path.is_relative_to(root / "runs") or path in runs:
+                raise ValueError(f"{label} 运行路径无效或重复")
+            runs.add(path)
+            parsed = {}
+            if errors := validate_run(path, parsed=parsed):
+                raise ValueError(f"{label} 原始运行不合格：{errors[0]}")
+            data = parsed["documents"]
+            env = data["metadata"]["environment"]
+            if (env["boot_id"] != boot_id or env["kernel_release"] != boot["actual"]["kernel_release"] or
+                    env["effective_cpus"] != [0, 1, 2, 3] or not data["summary"]["eligibility"]["performance_comparison"]):
+                raise ValueError(f"{label} 实际运行环境或资格不符")
+            runtime = data["config"]
+            config["run_id"] = runtime["run_id"]
+            config["measurement"]["start_at_ns"] = runtime["measurement"]["start_at_ns"]
+            if runtime != config or not runtime["run_id"].startswith(label + "-"):
+                raise ValueError(f"{label} 实际运行配置不符")
+            rtg = verify_membership(path, arm)
+            if row["rtg"] != rtg:
+                raise ValueError(f"{label} 分组证据不一致")
+            renderers.add((rtg["renderer"], env["qt_version"], env["graphics_backend"], env["render_loop"]))
+            for slot, value in helper_values(path).items():
+                if helper.setdefault(slot, value) != value:
+                    raise ValueError(f"{label} 同槽辅助计算结果变化")
+            metrics = row["metrics"]
+            persisted = data["summary"]["metrics"]
+            if any(metrics[key] != value for key, value in persisted.items()):
+                raise ValueError(f"{label} 汇总与原始指标不一致")
+            planned, requested, skipped = (metrics[f"update_{k}_count"] for k in ("planned", "requested", "skipped"))
+            if planned != 30 or planned != requested + skipped:
+                raise ValueError(f"{label} 计划槽数不符")
+            arms[arm].append(dict(block=block, run=i, metrics=metrics))
+            if block in (2, 3):
+                paired.append(dict(row, pair=i + 5 * (block == 3)))
+    if len(renderers) != 1:
+        raise ValueError("三组的图形路径不一致")
+    result = {}
+    for arm, rows in arms.items():
+        measures = [row["metrics"] for row in rows]
+        counts = dict(planned=sum(m["update_planned_count"] for m in measures),
+                      requested=sum(m["update_requested_count"] for m in measures),
+                      skipped=sum(m["update_skipped_count"] for m in measures),
+                      missed=sum(m["frame_deadline_miss_count"] for m in measures),
+                      unsubmitted=sum(m["frame_unsubmitted_count"] for m in measures))
+        scheduled = [(m["frame_deadline_miss_count"] + m["update_skipped_count"]) / m["update_planned_count"] for m in measures]
+        result[arm] = dict(counts=counts, medians={key: median(m[key] for m in measures if m[key] is not None)
+                                                  for key in METRICS}, planned_not_on_time_median=median(scheduled),
+                           block_miss_rate={str(block): median(r["metrics"]["frame_deadline_miss_rate"] for r in rows
+                                                               if r["block"] == block) for block in {r["block"] for r in rows}},
+                           runs=rows)
+    return dict(demo_sha256=demo, overlay_sha256=overlay, boots=boots, renderer=next(iter(renderers)), arms=result,
+                rtg_paired=pairs_summary(paired, 10))
+
+
+def main():
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("batch", type=Path)
+    args = cli.parse_args()
+    print(json.dumps(summarize(args.batch.resolve()), ensure_ascii=False, indent=2))
+
+
+if __name__ == "__main__":
+    main()

@@ -50,9 +50,18 @@ constexpr qint64 burstCycle = 60, burstActive = 10;
 volatile std::sig_atomic_t stopSignal = 0;
 
 enum class RtgPolicy { None, Legacy, U2, U3, U4, U5 };
-enum class MesaExperiment { Off, Control, Treatment };
+enum class MesaExperiment { Off, Vanilla, Control, Treatment };
 
 qint64 nowNs();
+
+QJsonObject observeScheduling(int tid, int group)
+{
+    sched_param params{};
+    const int policy = sched_getscheduler(tid);
+    if (policy < 0 || sched_getparam(tid, &params) != 0)
+        throw std::runtime_error("无法观测线程调度策略");
+    return {{"tid", tid}, {"group", group}, {"policy", policy}, {"priority", params.sched_priority}};
+}
 
 class RtgController {
 public:
@@ -97,11 +106,7 @@ public:
         require(found, "查询 RTG 组成员");
         if (*found.value != (expected ? group_id_ : 0))
             throw std::runtime_error("实际 RTG 分组与设定不符");
-        sched_param params{};
-        const int policy = sched_getscheduler(tid);
-        if (policy < 0 || sched_getparam(tid, &params) != 0)
-            throw std::runtime_error("无法观测 RTG 线程调度策略");
-        return {{"tid", tid}, {"group", *found.value}, {"policy", policy}, {"priority", params.sched_priority}};
+        return observeScheduling(tid, *found.value);
     }
 
     void releaseExperimentGroup()
@@ -600,8 +605,11 @@ public:
         const bool withHelper = helperDetached || helperRequired;
         if (policy == RtgPolicy::U5 && !helperRequired)
             throw std::runtime_error("U5 只用于帧实际依赖辅助结果的场景");
-        if (experiment != MesaExperiment::Off && (policy != RtgPolicy::U2 || scene != "waveform-burst-helper-detached-v1"))
-            throw std::runtime_error("软件渲染组成员实验仅用于 T6 detached 的 U2");
+        if (experiment != MesaExperiment::Off && (scene != "waveform-burst-helper-detached-v1" ||
+            policy != (experiment == MesaExperiment::Vanilla ? RtgPolicy::None : RtgPolicy::U2)))
+            throw std::runtime_error("软件渲染组成员实验仅用于 T6 detached 的 vanilla 或 U2");
+        if (experiment == MesaExperiment::Vanilla && frametune::LinuxRtg::available())
+            throw std::runtime_error("vanilla 不应暴露 RTG 控制接口");
         if (config.value("schema_version").toString() != version ||
             !QRegularExpression("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$").match(runId).hasMatch() ||
             (scene != "waveform-v1" && scene != "waveform-burst-v1" && !withHelper) ||
@@ -785,7 +793,9 @@ private:
                 if (!rtgController->ensureThread(tid))
                     throw std::runtime_error(rtgController->error());
             }
-            auto observed = rtgController->observeMember(tid, !released && mesaTarget(name));
+            // vanilla 内核在启动时验收 RTG 已关闭；这里只读调度状态，不发送 ioctl。
+            auto observed = rtgController ? rtgController->observeMember(tid, !released && mesaTarget(name))
+                                          : observeScheduling(tid, 0);
             observed["pid"] = getpid();
             observed["starttime_ticks"] = startTicks;
             members[name] = observed;
@@ -839,11 +849,16 @@ private:
                                           {"render", rtgController->observeMember(renderTid, true)}};
                             if (helper)
                                 membership["frame_helper"] = rtgController->observeMember(helper->tid(), policy == RtgPolicy::U5);
-                            if (experiment != MesaExperiment::Off) {
-                                if (actualBackend != "opengl" || !render.tid || !renderer.contains("llvmpipe", Qt::CaseInsensitive))
-                                    throw std::runtime_error("需要线程化 OpenGL llvmpipe 渲染器");
-                                mesaMembers = mesaSnapshot(true);
-                            }
+                        } catch (const std::exception &error) {
+                            fail(QString::fromUtf8(error.what()), 6);
+                            return;
+                        }
+                    }
+                    if (experiment != MesaExperiment::Off) {
+                        try {
+                            if (actualBackend != "opengl" || !render.tid || !renderer.contains("llvmpipe", Qt::CaseInsensitive))
+                                throw std::runtime_error("需要线程化 OpenGL llvmpipe 渲染器");
+                            mesaMembers = mesaSnapshot(true);
                         } catch (const std::exception &error) {
                             fail(QString::fromUtf8(error.what()), 6);
                             return;
@@ -1040,7 +1055,8 @@ private:
             try {
                 if (mesaSnapshot(false) != mesaMembers)
                     throw std::runtime_error("运行前后 Mesa RTG 成员或实际优先级不一致");
-                rtgController->releaseExperimentGroup();
+                if (rtgController)
+                    rtgController->releaseExperimentGroup();
                 released = mesaSnapshot(false, true);
             } catch (const std::exception &error) {
                 why = QString::fromUtf8(error.what());
@@ -1127,7 +1143,8 @@ int main(int argc, char **argv)
             }
         } else if (argument == "--mesa-worker-experiment" && index + 1 < argc && experiment == MesaExperiment::Off) {
             const QByteArray name(argv[++index]);
-            if (name == "control") experiment = MesaExperiment::Control;
+            if (name == "vanilla") experiment = MesaExperiment::Vanilla;
+            else if (name == "control") experiment = MesaExperiment::Control;
             else if (name == "treatment") experiment = MesaExperiment::Treatment;
             else {
                 std::fputs("未知 Mesa worker 实验组\n", stderr);
