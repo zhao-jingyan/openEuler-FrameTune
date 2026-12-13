@@ -4,6 +4,8 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include <QOpenGLContext>
+#include <QOpenGLFunctions>
 #include <QPainter>
 #include <QPolygonF>
 #include <QQuickPaintedItem>
@@ -48,6 +50,7 @@ constexpr qint64 burstCycle = 60, burstActive = 10;
 volatile std::sig_atomic_t stopSignal = 0;
 
 enum class RtgPolicy { None, Legacy, U2, U3, U4, U5 };
+enum class MesaExperiment { Off, Control, Treatment };
 
 qint64 nowNs();
 
@@ -99,6 +102,11 @@ public:
         if (policy < 0 || sched_getparam(tid, &params) != 0)
             throw std::runtime_error("无法观测 RTG 线程调度策略");
         return {{"tid", tid}, {"group", *found.value}, {"policy", policy}, {"priority", params.sched_priority}};
+    }
+
+    void releaseExperimentGroup()
+    {
+        require(rtg_.destroyGroup(group_id_), "销毁实验 RTG 组");
     }
 
     void beginRevision(qint64 revision)
@@ -576,8 +584,8 @@ QString graphicsName(QSGRendererInterface::GraphicsApi api)
 
 class Run : public QObject {
 public:
-    Run(const QString &runDirectory, RtgPolicy policy)
-        : directory(runDirectory), policy(policy)
+    Run(const QString &runDirectory, RtgPolicy policy, MesaExperiment experiment)
+        : directory(runDirectory), policy(policy), experiment(experiment)
     {
         const auto config = readConfig(directory);
         runId = config.value("run_id").toString();
@@ -592,6 +600,8 @@ public:
         const bool withHelper = helperDetached || helperRequired;
         if (policy == RtgPolicy::U5 && !helperRequired)
             throw std::runtime_error("U5 只用于帧实际依赖辅助结果的场景");
+        if (experiment != MesaExperiment::Off && (policy != RtgPolicy::U2 || scene != "waveform-burst-helper-detached-v1"))
+            throw std::runtime_error("软件渲染组成员实验仅用于 T6 detached 的 U2");
         if (config.value("schema_version").toString() != version ||
             !QRegularExpression("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$").match(runId).hasMatch() ||
             (scene != "waveform-v1" && scene != "waveform-burst-v1" && !withHelper) ||
@@ -649,6 +659,10 @@ public:
                 renderLane().record({nowNs(), FrameBegin, 0, 0, frame});
         }, Qt::DirectConnection);
         connect(window.get(), &QQuickWindow::beforeRendering, this, [this] {
+            if (this->experiment != MesaExperiment::Off && !swapInitialized) {
+                if (auto *context = QOpenGLContext::currentContext())
+                    renderer = QString::fromLatin1(reinterpret_cast<const char *>(context->functions()->glGetString(GL_RENDERER)));
+            }
             if (frame)
                 renderLane().record({nowNs(), RenderBegin, 0, 0, frame});
             if (rtgController && rtgController->legacy()) {
@@ -707,7 +721,10 @@ private:
     QDir directory;
     QString runId, backend;
     RtgPolicy policy;
+    MesaExperiment experiment;
     QJsonObject membership;
+    QJsonObject mesaMembers;
+    QString renderer;
     Lane gui{"gui-1"}, render{"render-1"};
     QTimer timer, watchdog;
     std::unique_ptr<QSocketNotifier> stdinNotifier;
@@ -727,6 +744,56 @@ private:
     int transforms = 0;
 
     Lane &renderLane() { return render.tid ? render : gui; }
+
+    bool mesaTarget(const QString &name) const
+    {
+        return experiment == MesaExperiment::Treatment && name != "llvmpipe-0";
+    }
+
+    QJsonObject mesaSnapshot(bool join, bool released = false)
+    {
+        // 只认已确认渲染器进程自身的 worker；名字只用于这组固定 VM 实验。
+        QJsonObject members;
+        const QDir tasks("/proc/self/task");
+        const QRegularExpression names("^llvmpipe-[0-3]$");
+        for (const auto &entry : tasks.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+            bool valid = false;
+            const int tid = entry.toInt(&valid);
+            if (!valid || tid <= 0)
+                continue;
+            QFile stat(tasks.filePath(entry + "/stat"));
+            if (!stat.open(QIODevice::ReadOnly))
+                continue;
+            const QByteArray row = stat.readAll();
+            const int left = row.indexOf('('), right = row.lastIndexOf(')');
+            if (left < 0 || right <= left)
+                continue;
+            const auto name = QString::fromLatin1(row.mid(left + 1, right - left - 1));
+            if (!names.match(name).hasMatch())
+                continue;
+            const auto fields = row.mid(right + 2).simplified().split(' ');
+            if (members.contains(name) || fields.size() <= 19)
+                throw std::runtime_error("Mesa worker 身份不唯一或 stat 不完整");
+            const auto startTicks = fields.at(19).toLongLong(&valid);
+            if (!valid || startTicks <= 0)
+                throw std::runtime_error("Mesa worker starttime 无效");
+            const auto before = mesaMembers.value(name).toObject();
+            if (!join && (before.value("tid").toInt() != tid || before.value("starttime_ticks").toInteger() != startTicks))
+                throw std::runtime_error("Mesa worker 生命周期变化");
+            if (join && mesaTarget(name)) {
+                rtgController->observeMember(tid, false);
+                if (!rtgController->ensureThread(tid))
+                    throw std::runtime_error(rtgController->error());
+            }
+            auto observed = rtgController->observeMember(tid, !released && mesaTarget(name));
+            observed["pid"] = getpid();
+            observed["starttime_ticks"] = startTicks;
+            members[name] = observed;
+        }
+        if (members.size() != 4)
+            throw std::runtime_error("没有观察到预期的四个同进程 Mesa worker");
+        return members;
+    }
 
     QJsonArray identities() const
     {
@@ -772,6 +839,11 @@ private:
                                           {"render", rtgController->observeMember(renderTid, true)}};
                             if (helper)
                                 membership["frame_helper"] = rtgController->observeMember(helper->tid(), policy == RtgPolicy::U5);
+                            if (experiment != MesaExperiment::Off) {
+                                if (actualBackend != "opengl" || !render.tid || !renderer.contains("llvmpipe", Qt::CaseInsensitive))
+                                    throw std::runtime_error("需要线程化 OpenGL llvmpipe 渲染器");
+                                mesaMembers = mesaSnapshot(true);
+                            }
                         } catch (const std::exception &error) {
                             fail(QString::fromUtf8(error.what()), 6);
                             return;
@@ -783,6 +855,7 @@ private:
                         {"graphics_backend", backend}, {"render_loop", render.tid ? "threaded" : "basic"},
                         {"platform", QGuiApplication::platformName()},
                         {"rtg_group", rtgController ? QJsonValue(rtgController->groupId()) : QJsonValue()},
+                        {"mesa_renderer", renderer}, {"mesa_members", mesaMembers},
                         {"rtg_membership", membership}},
                         identities());
                 }, Qt::QueuedConnection);
@@ -962,6 +1035,18 @@ private:
             why = QString::fromStdString(rtgController->error());
             code = 6;
         }
+        QJsonObject released;
+        if (experiment != MesaExperiment::Off && !code && !mesaMembers.isEmpty()) {
+            try {
+                if (mesaSnapshot(false) != mesaMembers)
+                    throw std::runtime_error("运行前后 Mesa RTG 成员或实际优先级不一致");
+                rtgController->releaseExperimentGroup();
+                released = mesaSnapshot(false, true);
+            } catch (const std::exception &error) {
+                why = QString::fromUtf8(error.what());
+                code = 6;
+            }
+        }
         window.reset(); // 析构结束后渲染线程不再写事件。
         if (helper)
             helper->stop();
@@ -982,12 +1067,12 @@ private:
         const auto rtg_ended_frames = rtgController
             ? rtgController->endedFrames()
             : 0;
-        exporter = std::thread([this, why, code, lost, rtg_error,
+        exporter = std::thread([this, why, code, lost, rtg_error, released,
                                 rtg_joined_threads, rtg_begun_frames,
                                 rtg_ended_frames] {
             const bool saved = writeCsv(lost) && (!helper || helper->save(directory.filePath("frame_helper.csv"))) &&
                 (!rtgController || rtgController->legacy() || rtgController->save(directory.filePath("rtg_hints.csv")));
-            QMetaObject::invokeMethod(this, [this, why, code, lost, saved,
+            QMetaObject::invokeMethod(this, [this, why, code, lost, saved, released,
                                              rtg_error,
                                              rtg_joined_threads, rtg_begun_frames,
                                              rtg_ended_frames] {
@@ -996,6 +1081,7 @@ private:
                     lifecycle("error", {{"message", message}, {"lost_events", saved ? QJsonValue(lost) : QJsonValue()}});
                 } else {
                     lifecycle("done", {{"lost_events", lost},
+                                       {"mesa_released", released},
                                        {"rtg_error", rtg_error},
                                        {"rtg_joined_threads", static_cast<qint64>(rtg_joined_threads)},
                                        {"rtg_begun_frames", static_cast<qint64>(rtg_begun_frames)},
@@ -1022,6 +1108,7 @@ int main(int argc, char **argv)
     }
     QString directory;
     RtgPolicy policy = RtgPolicy::None;
+    MesaExperiment experiment = MesaExperiment::Off;
     for (int index = 1; index < argc; ++index) {
         const QByteArray argument(argv[index]);
         if (argument == "--run-dir" && index + 1 < argc) {
@@ -1036,6 +1123,14 @@ int main(int argc, char **argv)
             else if (name == "u5") policy = RtgPolicy::U5;
             else {
                 std::fputs("未知 RTG 分级\n", stderr);
+                return 2;
+            }
+        } else if (argument == "--mesa-worker-experiment" && index + 1 < argc && experiment == MesaExperiment::Off) {
+            const QByteArray name(argv[++index]);
+            if (name == "control") experiment = MesaExperiment::Control;
+            else if (name == "treatment") experiment = MesaExperiment::Treatment;
+            else {
+                std::fputs("未知 Mesa worker 实验组\n", stderr);
                 return 2;
             }
         } else {
@@ -1061,7 +1156,7 @@ int main(int argc, char **argv)
         return 3;
     }
     try {
-        Run run(directory, policy);
+        Run run(directory, policy, experiment);
         return app.exec();
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());

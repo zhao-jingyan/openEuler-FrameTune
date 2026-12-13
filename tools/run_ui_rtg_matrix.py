@@ -18,7 +18,7 @@ def read_csv(path):
         return list(csv.DictReader(stream))
 
 
-def validate_hints(run, profile):
+def validate_hints(run, profile, *, extra_joined=0):
     with (run / "lifecycle.jsonl").open(encoding="utf-8") as stream:
         messages = [json.loads(line) for line in stream]
     ready = next(m for m in messages if m["module"] == "demo" and m["event"] == "ready")
@@ -37,7 +37,7 @@ def validate_hints(run, profile):
     for role, tid in roles.items():
         if (member[role]["tid"], member[role]["group"]) != (tid, group if role in expected else 0):
             raise ValueError(f"RTG 成员不符：{role}")
-    if done["rtg_joined_threads"] != len({roles[role] for role in expected}):
+    if done["rtg_joined_threads"] != len({roles[role] for role in expected}) + extra_joined:
         raise ValueError("RTG 成员数不符")
     events = read_csv(run / "app_events.csv")
     requests = {int(e["revision"]): int(e["timestamp_ns"]) for e in events if e["event"] == "UPDATE_REQUEST"}

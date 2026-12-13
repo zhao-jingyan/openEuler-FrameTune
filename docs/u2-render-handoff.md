@@ -75,3 +75,5 @@ python -m tools.analyze_u2_swap_probe results/ui-u2-swap-waking-repro/data
 ```
 
 本轮数据：`results/ui-u2-swap-waking-20261213/`；`attribution.json` SHA-256 `cbccbb012e1ac77e59f69eb6fc70028403131f5199ee5f57dd4db1b66f8dffc5`。
+
+后续单因素对照已完成，见 [U2-LP3 组成员实验](u2-llvmpipe-membership.md)。

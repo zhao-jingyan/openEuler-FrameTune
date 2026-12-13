@@ -1,0 +1,40 @@
+#!/bin/bash
+# 只改用户态成员开关，黄金快照、内核、场景和指标保持原样。
+set -euo pipefail
+repo=$(cd "$(dirname "$0")/.." && pwd)
+source "$repo/tools/parallels_phase_a_vm.sh"
+batch=${1-}
+if [[ $# != 1 || ! $batch =~ ^ui-u2-lp3-[[:alnum:]-]+$ ]]; then
+  echo "用法：bash $0 ui-u2-lp3-<批次标识>" >&2
+  exit 2
+fi
+out="$repo/results/$batch"
+frozen="$repo/results/ui-rtg-build-3ae25f7143b7/source.tar.gz"
+source_sha=c0882c95683276f26e15edb1469994fbb295a0b59585a2f2aab0d25f22233269
+printf '%s  %s\n' "$source_sha" "$frozen" | shasum -a 256 -c
+lock_vm
+mkdir "$out"
+files=(demo/main.cpp tools/run_ui_rtg_matrix.py tools/run_u2_llvmpipe_experiment.py)
+tar -C "$repo" -czf "$out/overlay.tar.gz" "${files[@]}"
+overlay_sha=$(shasum -a 256 "$out/overlay.tar.gz" | awk '{print $1}')
+trap 'rc=$?; trap - EXIT; restore || rc=1; rmdir "$lock" || rc=1; exit "$rc"' EXIT
+boot_setup S3-frame-rtg
+remote "mkdir '$batch'"
+copy_to_guest "$frozen" "$batch/source.tar.gz"
+copy_to_guest "$out/overlay.tar.gz" "$batch/"
+remote "cd '$batch' && printf '%s  %s\n' '$source_sha' source.tar.gz '$overlay_sha' overlay.tar.gz | sha256sum -c &&
+  $guest_python -m tarfile -e source.tar.gz . && $guest_python -m tarfile -e overlay.tar.gz . &&
+  cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo && cmake --build build -j2" |
+  tee "$out/build.log"
+
+run_pair_batch() {
+  local label=$1 rc=0
+  shift
+  remote "cd '$batch' && env -u LD_PRELOAD -u QSG_NO_VSYNC -u FRAMETUNE_SWAP_TRACE \
+    $guest_python -m tools.run_u2_llvmpipe_experiment --output '$label' --demo-bin build/demo/frametune-demo \
+    --source-bundle overlay.tar.gz $*" || rc=$?
+  copy_from_guest "$batch/$label" "$out/$label"
+  return "$rc"
+}
+run_pair_batch smoke --smoke
+run_pair_batch data
