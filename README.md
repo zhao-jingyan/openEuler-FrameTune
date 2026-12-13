@@ -6,7 +6,7 @@
 
 - [U2-LP3 同批复验](docs/u2-llvmpipe-membership.md)，标签 `ui-frame-rtg-lp3-baseline-20261213`。在 4 vCPU、四路后台竞争的 UI 突发场景 `T6-helper-detached` 下，Vanilla、仅 GUI/Render 入组（U2）、再将三个 `llvmpipe` 依赖线程入组（U2-LP3）的软件提交截止错过率中位数分别为 **95.00%、83.33%、23.33%**。U2 与 U2-LP3 同内核，10 对均改善；结果不代表屏幕实际掉帧，后台尾延迟也尚未测量。
 - [帧依赖与分级 RTG 的 297 轮正式矩阵](docs/ui-frame-rtg-results.md)，标签 `ui-frame-rtg-results-20261213`。比较入组、帧窗口和阶段提示的增量效果，以及帧是否依赖辅助线程；更多提示并不总是更好。
-- [渲染交接诊断](docs/u2-render-handoff.md)说明为何优先检查软件渲染依赖。Phase A 的[五档内核基线](docs/phase-a-v2-results-2026-12-12.md)、[独立复验](docs/phase-a-v2-reproduction-2026-12-13.md)与[更早的探索结果](experiments/mechanism/results/2026-12-12/README.md)分开解读，不合并统计。
+- [渲染交接诊断](docs/u2-render-handoff.md)说明为何优先检查软件渲染依赖。Phase A 的[五档内核基线](docs/phase-a-v2-results-2026-12-12.md)与[独立复验](docs/phase-a-v2-reproduction-2026-12-13.md)继续保留；更早使用发行版 stock 基线的探索结果已移出仓库，不与匹配基线合并统计。
 
 ## 仓库结构
 

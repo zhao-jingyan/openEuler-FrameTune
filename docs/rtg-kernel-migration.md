@@ -166,12 +166,7 @@ RTG policy 相对同一内核的无活动组，在受竞争明显的场景中有
 p95 也不是所有场景同向改善。当前只能确认机制真实运行，并观察到局部帧截止指标的正向信号，
 不能据此验收生产收益。
 
-完整三表和原始矩阵：
-
-- [三张汇总表](../experiments/mechanism/results/2026-12-12/frame-matrix/frame-tables.md)
-- [Vanilla 原始矩阵](../experiments/mechanism/results/2026-12-12/frame-matrix/vanilla-matrix.json)
-- [RTG 原始矩阵](../experiments/mechanism/results/2026-12-12/frame-matrix/rtg-matrix.json)
-- [实验环境与完整性记录](../experiments/mechanism/results/2026-12-12/frame-matrix/README.md)
+这组三层对照的汇总表、矩阵及环境记录已移出仓库归档。原始版本可在提交 `ee96a44` 的 `experiments/mechanism/results/2026-12-12/frame-matrix/` 查阅；它不是 [Phase A v2 匹配基线](phase-a-v2-results-2026-12-12.md)，两者不能合并统计。
 
 ## 已知限制
 
