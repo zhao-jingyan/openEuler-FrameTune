@@ -11,9 +11,9 @@ from pathlib import Path
 from jsonschema import Draft202012Validator
 
 if __name__ == "__main__":
-    from ui_schedule import active_slot, planned_count
+    from ui_schedule import HELPER_SCENES, active_slot, planned_count
 else:
-    from tools.ui_schedule import active_slot, planned_count
+    from tools.ui_schedule import HELPER_SCENES, active_slot, planned_count
 
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas/contract-v1.schema.json"
@@ -89,6 +89,57 @@ def _read_csv(path, specification, schema, errors):
             _schema_errors(row, validator, f"{path.name}:{line}", errors)
             rows.append(row)
     return rows
+
+
+def validate_frame_helper(file, mode, app, threads):
+    """核对每个实际请求的辅助任务、同修订消费及提交时序。"""
+    helpers = [thread for thread in threads.values() if "frame_helper" in thread["roles"]]
+    if len(helpers) != 1 or helpers[0]["roles"] != ["frame_helper"] or helpers[0]["exited_ns"] is None:
+        return ["帧辅助变体缺少独立辅助线程的生命周期"]
+    helper = helpers[0]
+    requests = [event for event in app if event["event"] == "UPDATE_REQUEST"]
+    stage_end = {event["revision"]: event["timestamp_ns"] for event in app if event["event"] == "STAGE_END"}
+    sync = {event["frame_id"]: event for event in app if event["event"] == "SYNC_CONSUME"}
+    errors, consumed = [], {}
+    fields = ["revision", "update_id", "started_ns", "completed_ns", "consumed_ns", "value"]
+    try:
+        with file.open(encoding="utf-8", newline="") as stream:
+            rows = csv.reader(stream)
+            if next(rows, []) != fields:
+                return ["frame_helper.csv 表头不匹配"]
+            previous = helper["registered_ns"]
+            total = 0
+            for total, row in enumerate(rows, 1):
+                if total > len(requests) or len(row) != len(fields):
+                    return ["辅助任务与实际请求不一一对应"]
+                request = requests[total - 1]
+                revision, update, started, ended, used, value = map(int, row)
+                if (revision, update) != (request["revision"], request["update_id"]):
+                    errors.append(f"辅助任务与请求的修订或槽位不匹配：{revision}")
+                if not (max(previous, request["timestamp_ns"]) <= started <= ended <= helper["exited_ns"]):
+                    errors.append(f"辅助任务越过请求时序或线程生命周期：{revision}")
+                if not 0 <= value <= 0xffffffff:
+                    errors.append(f"辅助任务结果超出范围：{revision}")
+                previous = ended
+                if mode == "required":
+                    if not ended <= used <= stage_end.get(revision, -1):
+                        errors.append(f"依赖修订未在发布前消费同一辅助结果：{revision}")
+                    consumed[revision] = used
+                elif used != 0:
+                    errors.append(f"无依赖修订意外消费辅助结果：{revision}")
+            if total != len(requests):
+                errors.append("辅助任务与实际请求不一一对应")
+    except (OSError, ValueError, csv.Error) as error:
+        return [f"frame_helper.csv：{error}"]
+    if mode == "required":
+        for event in app:
+            if event["event"] == "FRAME_SUBMIT":
+                revision = event["revision"]
+                painted = sync.get(event["frame_id"])
+                if not (revision in consumed and painted and painted["revision"] == revision and
+                        consumed[revision] <= painted["timestamp_ns"] <= event["timestamp_ns"]):
+                    errors.append(f"提交缺少同修订的辅助结果及渲染消费证据：{revision}")
+    return errors
 
 
 def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
@@ -333,6 +384,9 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
         check(len(updates) == count,
               "绝对更新计划存在未报告的请求/跳过，或 update_id 越界")
         check(all(event["event"] == "STAGE_END" for event in stages.values()), "完整运行存在未结束阶段")
+        if workload["scene_id"] in HELPER_SCENES:
+            errors.extend(validate_frame_helper(path / "frame_helper.csv", HELPER_SCENES[workload["scene_id"]][1],
+                                                app, threads))
     if app_clean:
         for field, allocating_event in (("revision", "UPDATE_REQUEST"), ("frame_id", "FRAME_BEGIN"),
                                         ("stage_id", "STAGE_BEGIN")):

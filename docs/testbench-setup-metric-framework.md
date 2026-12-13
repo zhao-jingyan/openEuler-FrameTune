@@ -12,7 +12,7 @@
 
 - 复用已验收的 Parallels runner VM 和 v2 黄金快照 `phase-a-v2-runner-golden-20261212-4c85e46`，固定 4 vCPU、4096 MiB RAM；继续使用已验证的恢复、启动身份校验和结果导出流程。若该快照或来宾状态发生变化，先按机器状态文档验收，不默认重装 VM。
 - 复用现有 S0-matched、S1–S4 kernel bank、RTG 内核移植及 ioctl/trace 验证；它们帮助隔离 vanilla、WALT、RTG core、Frame RTG 和 LIMIT 的内核差异。它们是重要的机制基础，但需要与 User 层提示策略交叉定义，才能回答本阶段的问题。
-- 复用现有 F2 连续 60 Hz waveform、后台 worker 及 runner/collector。既有 `B0-none`、`B3-continuous-4`、`B4-burst-sync-2` 等场景和 Phase A 数据继续作为基线。采用已确认的 `F3-burst-ui` 定义：每秒派发 10 个连续的 60 Hz 重负载 frame，随后空闲 50 个帧周期；当前 demo 尚未实现 UI burst，它是下一阶段要补齐的场景。
+- 复用现有 F2 连续 60 Hz waveform、后台 worker 及 runner/collector。既有 `B0-none`、`B3-continuous-4`、`B4-burst-sync-2` 等场景和 Phase A 数据继续作为基线。采用已确认的 `F3-burst-ui` 定义：每秒派发 10 个连续的 60 Hz 重负载 frame，随后空闲 50 个帧周期。
 - 复用当前指标口径：以应用软件 `FRAME_SUBMIT` 作为提交观测点，deadline 为 `planned_ns + update_period_ns`，迟交或未提交均计入 deadline miss；同时报告提交时延和原始请求/提交/未提交计数。它不表示显示器实际 presentation。
 
 所以本阶段不是从零搭 VM 或推翻旧实验，而是在已固定的环境和机制证据上，补齐 UI burst 场景及 User 信息维度，并确保相同 test bench 可跨 setup 重放。
@@ -59,7 +59,7 @@ F1、F2 沿用现有 `e1-light`、`e1-heavy` 输入和 60 Hz 帧周期；F3 沿�
 | `U2-ui-thread-group` | 同 U1 | 建 RTG 组并标识 UI/Render 关键线程；不发送 Begin/End 或阶段 margin | UI 线程身份/组成员信息增量 |
 | `U3-frame-window` | 同 U1 | 同 U2，并按每帧固定边界发送 Begin/End | frame 窗口信息增量 |
 | `U4-frame-stages` | 同 U1 | 同 U3，并按固定帧阶段发送阶段事件和预登记 margin | frame 阶段信息增量 |
-| `U5-related-workers` | 同 U1 | 同 U4，并把预先指定的 UI 相关后台 worker 标识为同一 RTG 关系组成员 | 相关任务关系信息及其前台/后台代价 |
+| `U5-related-workers` | 同 U1 | 同 U4，并将真正为当帧提供结果的辅助线程加入同一 RTG 组；独立竞争 worker 保持不变 | 相关任务关系信息及其前台/后台代价 |
 
 U0 与 U1 使用匹配内核构建和 Frame RTG 内核构建，比较的是内核能力整体增量；U1→U2→U3→U4→U5 用同一 Frame RTG kernel，逐级隔离 User 提示增量。既有 S0–S4 继续作为 WALT/RTG/LIMIT 的内核机制拆分证据，不因新矩阵而丢弃，也不与这组六级 User 策略梯混为同一编号。首轮使用 RT thread limit-off；LIMIT 保留为后续独立内核因素。
 
@@ -87,7 +87,7 @@ U5 的关系语义固定为“测试定义的相关 worker 与 UI/Render 线程�
 | U2 UI/Render group | Linux RTG ABI 支持 create group 和按 TID add thread；当前 demo 会创建 VIP 组并添加 GUI/Render TID | 需增加可选“只建组/加线程、不 Begin/End、不设阶段 margin”策略；创建组本身的 RTG 调度影响属于该策略响应的一部分 |
 | U3 Frame window | ABI 支持调用线程当前 RTG 组上的 Begin/End | 可用固定 Begin(0)/End 表达窗口，不发送阶段 margin；需验证跨 GUI/Render 调用的帧配对和目标组一致 |
 | U4 Frame stages | demo 已有 Build、Render、Submit margin 调用 | 需把它冻结成策略 profile，核对 OH 阶段语义及时点；Submit margin 当前发生在软件提交记录之后，不能解释同一帧提交结果 |
-| U5 related workers | ABI 可按 TID 将 worker 加入 RTG 组；后台 worker 为独立进程，可从 runner 握手获得 PID/TID | 内核每组最多 5 个 TID，GUI/Render 占两席，四路竞争不能全部入组。现有 CPU worker 不参与帧生产；仅指定一个 worker 入组只能测成员关系干预，不能视作真实帧依赖。无 worker 的场景没有这一干预。另须验证入组优先级与组负载 |
+| U5 related workers | ABI 可按 TID 入组，帧依赖变体已独立登记辅助线程 | 不将只抢 CPU 的原后台 worker 入组；同一 Frame RTG 内核上仅改变辅助 TID 是否入组，须验证入组的调度类及组负载 |
 | 提交与掉帧指标 | analyzer 按活动槽计算计划数，迟交或未提交计入实际请求的 deadline miss，跳过单列 | 来宾验收须证明 `planned = requested + skipped`，同时报告计划到软件提交时延和后台吞吐 |
 
 这个审计表用于限定实现工作：先让 F3 事件计划、校验和分析形成完整闭环，再接入 U2–U5 策略；不重做 VM，也不重跑已经有效的 Phase A 条件。
@@ -105,6 +105,8 @@ U5 的关系语义固定为“测试定义的相关 worker 与 UI/Render 线程�
 每次实际派发的 UI 请求同时派发一次固定辅助计算，跳过和空闲的槽都不派发。配对两边的 GUI 工作、辅助任务、独立后台 worker 和计划槽相同；同一槽位得到相同的辅助计算结果。无依赖侧不会等待或读取结果，依赖侧必须在 GUI 发布该修订前消费它。实际派发与跳过数允许受到调度影响，不能视作相同，必须各自报告。原 T1/T2/T5 是纯 UI 对照，不计入 50/50；也不拿完全没有辅助负载的原 T3/T4/T6 冒充配对对照。
 
 先在匹配 vanilla 内核验收六场景及依赖证据；再在同一个 Frame RTG 内核、同一套阶段提示下对比 U4/U5。U5 只把帧辅助 TID 纳入组，**独立竞争 worker 始终不入组**。主要指标和后台吞吐护栏不变；辅助任务结束与消费的时间戳只用于验收依赖，不替代提交指标。
+
+实现约定：每个辅助任务使用固定 262,144 轮变换，由 `seed` 和绝对槽号确定输入。依赖侧用结果写入本帧最后一个波形点，绘制点数不变；无依赖侧保留原波形点。`frame_helper.csv` 记录修订、槽位、任务执行时间、消费时刻和结果；结束时逐帧校验，并对配对中相同槽位核对辅助计算结果。使用 `python -m experiments.ui_bench <场景 ID>` 生成配置；VM 单轮验收入口为 `python -m tools.run_ui_dependency_smoke --output <新目录> --demo-bin <来宾构建产物> --source-bundle <候选源码归档> --source-revision <提交>`，要求从黄金快照启动经验证的 `S0-matched`。单轮验收不用于输出调度收益结论。
 
 ## 下一阶段工作计划
 

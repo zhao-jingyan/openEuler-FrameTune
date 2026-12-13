@@ -16,7 +16,7 @@ import time
 import uuid
 
 from tools.validate_run import SCHEMA_PATH, _check_schema, _read_json, _reject_constant, _unique_object, validate_run
-from tools.ui_schedule import BURST_SCENE
+from tools.ui_schedule import HELPER_SCENES, STEADY_SCENE, UI_SCENES
 
 ROOT = SCHEMA_PATH.parent.parent
 VERSION = "1.0.0"
@@ -161,10 +161,11 @@ def stop_process(process):
             process.wait()
 
 
-def check_threads(threads, pid, cpus):
+def check_threads(threads, pid, cpus, with_helper=False):
     roles = [role for thread in threads for role in thread["roles"]]
-    if sorted(roles) != ["gui", "render"] or any(t["exited_ns"] is not None for t in threads):
-        raise RunError("demo 就绪时未报告唯一的 GUI / render 角色", 4)
+    expected = ["frame_helper", "gui", "render"] if with_helper else ["gui", "render"]
+    if sorted(roles) != expected or any(t["exited_ns"] is not None for t in threads):
+        raise RunError("demo 就绪时线程角色与配置不匹配", 4)
     for thread in threads:
         tid = thread["tid"]
         try:
@@ -316,7 +317,8 @@ def run(args, config, schema, cpus):
             if with_capture:
                 collector = launch("collector", args.collector_command, wrapped=args.collector_sudo)
             ready = demo.expect("ready", time.monotonic() + 20)
-            check_threads(ready["threads"], demo.process.pid, cpus)
+            check_threads(ready["threads"], demo.process.pid, cpus,
+                          config["workload"]["scene_id"] in HELPER_SCENES)
             bg_ready = background.expect("ready", time.monotonic() + 20) if background else None
             metadata = make_metadata(base, ready, cpus, demo.process.pid)
             if bg_ready:
@@ -430,9 +432,9 @@ def main(argv=None):
         if (config["data_origin"] != "measurement" or
                 config["measurement"]["start_at_ns"] is not None or
                 config["workload"]["profile"] not in ("light", "heavy") or
-                config["workload"]["scene_id"] not in ("waveform-v1", BURST_SCENE) or
-                (config["workload"]["scene_id"] == BURST_SCENE and config["workload"]["profile"] != "heavy")):
-            raise RunError("仅支持等待起点握手的连续波形或重负载突发波形", 2)
+                config["workload"]["scene_id"] not in UI_SCENES or
+                (config["workload"]["scene_id"] != STEADY_SCENE and config["workload"]["profile"] != "heavy")):
+            raise RunError("仅支持等待起点握手的连续波形、重负载突发波形或帧辅助变体", 2)
         if config["strategy"]["kind"] != "default":
             raise RunError("runner 仅保留默认策略；控制由 demo 的 --rtg 内核路径执行", 2)
         config["run_id"] = f'{config["run_id"][:64]}-{uuid.uuid4().hex[:12]}'

@@ -84,7 +84,8 @@
           "items": {
             "enum": [
               "gui",
-              "render"
+              "render",
+              "frame_helper"
             ]
           },
           "minItems": 1,

@@ -20,9 +20,11 @@
 #include <atomic>
 #include <cerrno>
 #include <csignal>
+#include <condition_variable>
 #include <cstdio>
 #include <fstream>
 #include <functional>
+#include <future>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -286,6 +288,126 @@ struct Lane {
     }
 };
 
+class FrameHelper {
+public:
+    FrameHelper(size_t capacity, quint64 seed) : jobs(capacity), seed(seed)
+    {
+        std::promise<void> started;
+        auto ready = started.get_future();
+        lane.events.reserve(2);
+        worker = std::thread([this, started = std::move(started)]() mutable {
+            try {
+                lane.begin();
+                started.set_value();
+            } catch (...) {
+                started.set_exception(std::current_exception());
+                return;
+            }
+            work();
+            lane.end();
+        });
+        try {
+            ready.get();
+        } catch (...) {
+            worker.join();
+            throw;
+        }
+    }
+
+    ~FrameHelper() { stop(); }
+
+    void submit(qint64 update)
+    {
+        {
+            std::lock_guard lock(mutex);
+            jobs[queued++].update = update;
+        }
+        changed.notify_all();
+    }
+
+    quint32 consume(size_t revision)
+    {
+        std::unique_lock lock(mutex);
+        changed.wait(lock, [&] { return completed >= revision; });
+        auto &job = jobs[revision - 1];
+        job.consumed = nowNs();
+        return job.value;
+    }
+
+    void stop()
+    {
+        if (worker.joinable()) {
+            {
+                std::lock_guard lock(mutex);
+                stopping = true;
+            }
+            changed.notify_all();
+            worker.join();
+        }
+    }
+
+    QJsonObject identity() const { return lane.identity({"frame_helper"}); }
+
+    bool save(const QString &path) const
+    {
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            return false;
+        QByteArray header("revision,update_id,started_ns,completed_ns,consumed_ns,value\n");
+        if (file.write(header) != header.size())
+            return false;
+        for (size_t i = 0; i < completed; ++i) {
+            const auto &job = jobs[i];
+            const auto row = QByteArray::number(qulonglong(i + 1)) + ',' + QByteArray::number(job.update)
+                + ',' + QByteArray::number(job.started) + ',' + QByteArray::number(job.completed)
+                + ',' + QByteArray::number(job.consumed) + ',' + QByteArray::number(job.value) + '\n';
+            if (file.write(row) != row.size())
+                return false;
+        }
+        return file.commit();
+    }
+
+private:
+    struct Job {
+        qint64 update = 0, started = 0, completed = 0, consumed = 0;
+        quint32 value = 0;
+    };
+    Lane lane{"frame-helper-1"};
+    std::vector<Job> jobs;
+    quint64 seed;
+    std::mutex mutex;
+    std::condition_variable changed;
+    std::thread worker;
+    size_t queued = 0, completed = 0;
+    bool stopping = false;
+
+    void work()
+    {
+        std::unique_lock lock(mutex);
+        while (true) {
+            changed.wait(lock, [&] { return stopping || completed < queued; });
+            if (completed == queued)
+                return;
+            auto &job = jobs[completed];
+            lock.unlock();
+            job.started = nowNs();
+            // 两边都执行固定轮数；用绝对槽位作输入，跳过前序帧不会改变结果。
+            quint32 value = quint32(seed) ^ quint32(seed >> 32) ^ (quint32(job.update) * 0x9e3779b9U);
+            for (int i = 0; i < 262144; ++i) {
+                value ^= value << 13;
+                value ^= value >> 17;
+                value ^= value << 5;
+                value += 0x9e3779b9U;
+            }
+            lock.lock();
+            job.value = value;
+            job.completed = nowNs();
+            ++completed;
+            changed.notify_all();
+        }
+    }
+};
+
 class Waveform : public QQuickPaintedItem {
 public:
     explicit Waveform(QQuickItem *parent) : QQuickPaintedItem(parent)
@@ -296,6 +418,12 @@ public:
     std::function<void(qint64)> consumed;
 
     void prepare(qsizetype count) { points.resize(count); }
+
+    void applyHelperValue(quint32 value)
+    {
+        // 保持绘制点数不变。依赖侧的最后一个点来自本帧辅助计算。
+        points.last().setY(height() * (0.2 + 0.6 * (value & 0xffffU) / 65535.0));
+    }
 
     void compute(quint64 seed, qint64 id, qint64 revision, int transforms)
     {
@@ -353,10 +481,15 @@ public:
         const auto measurement = config.value("measurement").toObject();
         const auto profile = workload.value("profile").toString();
         const auto scene = workload.value("scene_id").toString();
-        burst = scene == "waveform-burst-v1";
+        const bool helperDetached = scene == "waveform-helper-detached-v1" || scene == "waveform-burst-helper-detached-v1";
+        helperRequired = scene == "waveform-helper-required-v1" || scene == "waveform-burst-helper-required-v1";
+        burst = scene == "waveform-burst-v1" || scene == "waveform-burst-helper-detached-v1" ||
+            scene == "waveform-burst-helper-required-v1";
+        const bool withHelper = helperDetached || helperRequired;
         if (config.value("schema_version").toString() != version ||
             !QRegularExpression("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$").match(runId).hasMatch() ||
-            (scene != "waveform-v1" && !burst) || (burst && profile != "heavy") ||
+            (scene != "waveform-v1" && scene != "waveform-burst-v1" && !withHelper) ||
+            ((burst || withHelper) && profile != "heavy") ||
             (profile != "light" && profile != "heavy") || !measurement.value("start_at_ns").isNull())
             throw std::runtime_error("demo 需要连续或突发波形及等待握手的 v1 配置");
         const auto samples = workload.value("samples_per_update").toInteger(-1);
@@ -382,6 +515,8 @@ public:
         gui.begin();
         if (rtgEnabled)
             rtgController = std::make_unique<RtgController>(int(gui.tid));
+        if (withHelper)
+            helper = std::make_unique<FrameHelper>(size_t(slotCount), seed);
 
         window = std::make_unique<QQuickWindow>();
         window->setTitle(QStringLiteral("FrameTune · ") + scene);
@@ -466,12 +601,13 @@ private:
     std::unique_ptr<QQuickWindow> window;
     Waveform *item = nullptr;
     std::unique_ptr<RtgController> rtgController;
+    std::unique_ptr<FrameHelper> helper;
     QByteArray commands;
     std::thread exporter;
     std::atomic<bool> recording{false}, closing{false};
     bool swapInitialized = false, frameEnded = false;
     bool ready = false, drained = false, finished = false;
-    bool burst = false;
+    bool burst = false, helperRequired = false;
     qint64 period = 0, span = 0, slotCount = 0, start = 0, nextSlot = 1, revision = 0;
     qint64 frameCount = 0, frame = 0, paintedRevision = 0;
     quint64 seed = 0;
@@ -481,9 +617,11 @@ private:
 
     QJsonArray identities() const
     {
-        if (render.tid)
-            return {gui.identity({"gui"}), render.identity({"render"})};
-        return {gui.identity({"gui", "render"})};
+        auto threads = render.tid ? QJsonArray{gui.identity({"gui"}), render.identity({"render"})}
+                                  : QJsonArray{gui.identity({"gui", "render"})};
+        if (helper)
+            threads.append(helper->identity());
+        return threads;
     }
 
     void lifecycle(const QString &event, const QJsonObject &details = {}, const QJsonArray &threads = {})
@@ -609,7 +747,11 @@ private:
                     if (rtgController->beginFrame())
                         rtgController->setStage(RtgController::Stage::Build);
                 }
+                if (helper)
+                    helper->submit(id);
                 item->compute(seed, id, revision, transforms);
+                if (helperRequired)
+                    item->applyHelperValue(helper->consume(size_t(revision)));
                 gui.record({nowNs(), StageEnd, 0, revision, 0, revision});
                 item->update();
             }
@@ -688,6 +830,8 @@ private:
             code = 6;
         }
         window.reset(); // 析构结束后渲染线程不再写事件。
+        if (helper)
+            helper->stop();
         gui.end();
         if (render.tid && !render.exited) {
             render.end(); // 最晚以窗口清理完成作为探针停止的观测边界。
@@ -708,7 +852,7 @@ private:
         exporter = std::thread([this, why, code, lost, rtg_error,
                                 rtg_joined_threads, rtg_begun_frames,
                                 rtg_ended_frames] {
-            const bool saved = writeCsv(lost);
+            const bool saved = writeCsv(lost) && (!helper || helper->save(directory.filePath("frame_helper.csv")));
             QMetaObject::invokeMethod(this, [this, why, code, lost, saved,
                                              rtg_error,
                                              rtg_joined_threads, rtg_begun_frames,
