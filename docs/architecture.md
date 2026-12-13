@@ -69,7 +69,7 @@ flowchart TB
 `validate_run.py`、`analyze/main.py` 和批量复算。这两个工具本身与 Linux 无关，但当前
 主流程不再在来宾中生成最终分析结果。
 
-## 一次启动块的数据流
+## 一次独立 trial 的数据流
 
 ```mermaid
 sequenceDiagram
@@ -83,10 +83,10 @@ sequenceDiagram
     P->>K: 按 saved_entry 启动默认内核
     K->>U: 启动 openEuler 用户态
     H->>U: SSH 部署 overlay 并启动 runner
-    U->>U: runner 启动 demo 与 background
-    U->>K: Frame RTG 两组发送 ioctl
+    U->>U: runner 启动 demo 与 background（每 boot 只跑一个 arm）
+    U->>K: Frame RTG 或 Dependencies 发送 ioctl
     K-->>U: 调度组成员并返回执行结果
-    U->>U: 写入逐轮 run 目录
+    U->>U: 写入本 trial 的 run 目录
     U-->>H: SCP 导出完整原始批次
     H->>A: 校验、修订关联、逐轮分析
     A-->>H: summary.json 与 recheck.json
@@ -300,8 +300,8 @@ ioctl 创建/更新 RTG
 8. 内核调度器按 RTG/Frame RTG 状态调度任务
 9. demo/background 导出 CSV 和 lifecycle
 10. runner 导出 metadata/status
-11. 宿主机通过 SCP 导出完整原始批次
-12. 宿主机执行契约校验、修订关联、逐轮分析和三组复算
+11. 宿主机通过 SCP 导出本 trial 的原始数据
+12. 重复三组独立 trial，再执行契约校验、修订关联和统计
 ```
 
 ## 推荐阅读顺序

@@ -5,10 +5,15 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from tools.lib.ui_run import planned_submit_metrics
-from tools.analyze_frame_rtg_deps_recheck import METRICS, pairs_summary
+from tools.analyze_frame_rtg_deps_recheck import METRICS, expected_order, pairs_summary
 
 
 class FrameRtgDepsTests(unittest.TestCase):
+    def test_repetition_order_rotates_all_three_arms(self):
+        self.assertEqual(expected_order(1), ("vanilla", "frame-rtg", "frame-rtg-deps"))
+        self.assertEqual(expected_order(2), ("vanilla", "frame-rtg-deps", "frame-rtg"))
+        self.assertEqual(expected_order(7), expected_order(1))
+
     def test_planned_latency_counts_first_submit_for_sampled_request_only(self):
         config = {"measurement": {"start_at_ns": 100, "warmup_ns": 20, "duration_ns": 30}}
         with TemporaryDirectory() as work:

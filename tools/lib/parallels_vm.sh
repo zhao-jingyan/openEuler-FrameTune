@@ -70,7 +70,7 @@ lock_vm() {
   mkdir -p "$repo/results"
   lock="$repo/results/.frame-rtg-deps-vm-lock"
   if ! mkdir "$lock"; then
-    echo "已有实验占用 VM（$lock），核实之前不要重跑或回滚。" >&2
+    echo "已有实验占用 VM（${lock}），核实之前不要重跑或回滚。" >&2
     return 1
   fi
   trap 'rmdir "$lock"' EXIT

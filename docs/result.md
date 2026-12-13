@@ -1,5 +1,8 @@
 # Frame RTG 依赖线程入组结果
 
+> 本文记录历史共享 boot 批次。三组全部独立启动的最新实验见
+> [Frame RTG 独立启动实验报告](independent-boot-experiment-20261213.md)。
+
 **结论：在这套 VM 的饱和后台负载和突发 UI 场景中，把三个参与软件提交的 `llvmpipe` worker 加入 Frame RTG，能进一步降低提交延迟和截止错过率。** 不能外推到真机 GPU 路径或其他场景。
 
 ## 实验设计

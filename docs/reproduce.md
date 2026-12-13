@@ -8,7 +8,8 @@
 - Frame RTG 快照：`frame-tune-frame-rtg-kernel-20261213`，ID `9b2a25d2-4185-4b7a-aed4-c6352e0f2e70`。
 - Qt Quick 6.5.2，Xvfb 下使用线程化 OpenGL，渲染器为 `llvmpipe (LLVM 17.0.6, 128 bits)`。
 - 场景固定为 `T6-helper-detached`：每秒 10 个 UI 突发帧，另有 4 个持续 CPU 后台 worker。
-- 每个实验组 10 轮，每轮 30 个计划槽，共 300 个计划槽。
+- 默认每个实验组 10 次独立启动、10 轮，每轮 30 个计划槽，共 300 个计划槽。
+- 每次启动只运行一个实验组；三组不再共享 boot。
 - 实验不发送逐帧提示，不采集调度 trace，也不插桩 swap 调用。
 
 ## 三组条件
@@ -23,21 +24,34 @@
 
 ## 运行顺序
 
-宿主入口依次切换以下快照：
+宿主入口按 six-order 循环轮换三组顺序，每次只运行一个 arm：
 
 ```text
-vanilla 快照 → frame-rtg 快照 → frame-rtg 快照 → vanilla 快照
+repetition 1: Vanilla → Frame RTG → Dependencies
+repetition 2: Vanilla → Dependencies → Frame RTG
+repetition 3: Frame RTG → Vanilla → Dependencies
+repetition 4: Frame RTG → Dependencies → Vanilla
+repetition 5: Dependencies → Vanilla → Frame RTG
+repetition 6: Dependencies → Frame RTG → Vanilla
 ```
 
-两个 Vanilla 块各跑 5 轮；两个 Frame RTG 内核块各跑 5 对 Frame RTG / Frame RTG + Dependencies。两块起始顺序相反，用于平衡顺序偏差。
+默认执行 10 个 repetition，共 `3 × 10 = 30` 次独立 VM 启动。`Vanilla` 切换到
+`vanilla-kernel` 快照；另外两组切换到 `frame-rtg-kernel` 快照。每次启动只运行一个实验组。
 
 ```bash
-bash tools/run_parallels_frame_rtg_deps.sh frame-rtg-deps-repro --with-vanilla
+bash tools/run_parallels_frame_rtg_deps.sh frame-rtg-deps-repro
 ```
 
-脚本会核对基线快照源码包、demo、内核 release/config、GUI/Render 入组、Mesa worker 身份、实际调度策略、退出状态和逐轮指标资格。失败批次不会进入正式统计。
+短流程验证可执行：
 
-每个启动块结束后，脚本先把来宾中的原始运行目录完整复制到宿主机。四个启动块完成后，
+```bash
+bash tools/run_parallels_frame_rtg_deps.sh frame-rtg-deps-smoke --repetitions 1
+```
+
+脚本会核对基线快照源码包、demo、内核 release/config、GUI/Render 入组、Mesa worker
+身份、实际调度策略、退出状态和逐轮指标资格。失败批次不会进入正式统计。
+
+每个 trial 结束后，脚本先把来宾中的原始运行目录完整复制到宿主机。全部 trial 完成后，
 宿主机再执行修订关联、指标计算和批量复核，并写出：
 
 ```text
@@ -54,13 +68,13 @@ python -m tools.analyze_frame_rtg_deps_recheck results/frame-rtg-deps-repro
 
 上面的命令主要用于对已经导出的批次重新分析；正常入口会自动执行一次。
 
-期望核心输出：
+`frame_rtg_vs_deps` 按 repetition 编号匹配，但两组来自不同 boot。输出中会明确标记：
 
-| 指标 | Vanilla | Frame RTG | Frame RTG + Dependencies |
-| --- | ---: | ---: | ---: |
-| 截止错过率中位数 | 95.00% | 83.33% | 23.33% |
-| 计划到提交 p95 中位数 | 43.56 ms | 26.76 ms | 19.48 ms |
-| 按时提交 / 全部计划槽 | 15 / 300 | 67 / 300 | 229 / 300 |
+```json
+"pairing": "matched_repetition_separate_boot"
+```
+
+历史同 boot 配对结果仍见[实验结果](result.md)，不能与独立启动批次合并统计。
 
 ## 解释边界
 

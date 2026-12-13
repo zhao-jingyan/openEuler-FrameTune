@@ -12,6 +12,7 @@ from tools.lib.ui_run import helper_values, read_csv, validate_hints
 
 SCENE = "T6-helper-detached"
 ARMS = ("frame-rtg", "frame-rtg-deps")
+ALL_ARMS = ("vanilla", "frame-rtg", "frame-rtg-deps")
 NAMES = {f"llvmpipe-{i}" for i in range(4)}
 JOIN = NAMES - {"llvmpipe-0"}
 PAIRS = 10
@@ -48,23 +49,21 @@ def verify_membership(run, arm):
         raise ValueError("vanilla 不应有 RTG 组")
     return dict(renderer=details["mesa_renderer"], before=before, after=after, **evidence)
 def main():
+
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", type=Path, required=True)
     cli.add_argument("--demo-bin", type=Path, required=True)
     cli.add_argument("--source-bundle", type=Path, required=True)
-    cli.add_argument("--smoke", action="store_true", help="仅验收一对，不算作性能实验")
-    cli.add_argument("--block", type=int, choices=range(1, 5), help="跨内核复验的启动块编号")
+    cli.add_argument("--arm", choices=ALL_ARMS, required=True)
+    cli.add_argument("--repetition", type=int, choices=range(1, 11), required=True)
     args = cli.parse_args()
-    if args.smoke and args.block:
-        cli.error("复验启动块和预检不能混用")
     output = args.output.resolve()
     output.mkdir(parents=True)
-    pairs = 5 if args.block else 1 if args.smoke else PAIRS
-    vanilla = args.block in (1, 4)
-    setup = "vanilla-kernel" if vanilla else "frame-rtg-kernel"
-    record = dict(scene=SCENE, setup=setup, variant="three-arm", status="running", smoke=args.smoke, block=args.block,
-                  pairs=pairs, demo_sha256=摘要(args.demo_bin), source_bundle_sha256=摘要(args.source_bundle), runs=[])
-    display, reference, renderer = None, {}, None
+    setup = "vanilla-kernel" if args.arm == "vanilla" else "frame-rtg-kernel"
+    record = dict(scene=SCENE, setup=setup, variant="independent-boot", status="running",
+                  arm=args.arm, repetition=args.repetition,
+                  demo_sha256=摘要(args.demo_bin), source_bundle_sha256=摘要(args.source_bundle), runs=[])
+    display, reference = None, {}
 
     def save():
         tmp = output / ".experiment.json.tmp"
@@ -77,32 +76,40 @@ def main():
         for tool, extra in (("verify_boot_setup", ["--manifest", str(ROOT / "configs/boot-setup-manifest.json"),
                                                   "--setup-id", setup]), ("probe_environment", [])):
             运行([sys.executable, "-m", f"tools.setup.{tool}", *extra, "--output", str(output / f"{tool}.json")])
-        for i in range(1, pairs + 1):
-            for arm in (("vanilla",) if vanilla else ARMS if (i + (args.block == 3)) % 2 else ARMS[::-1]):
-                label = f"{SCENE}-{arm}-{i:02}"
-                config = scene_config(SCENE)
-                config["run_id"] = label
-                path = output / f"{label}.json"
-                path.write_text(json.dumps(config, indent=2) + "\n")
-                run = Path(运行([sys.executable, "-m", "runner", "--config", str(path), "--output-root",
-                               str(output / "runs"), "--demo-bin", str(args.demo_bin.resolve()),
-                               "--demo-arg=--arm", f"--demo-arg={arm}"]).splitlines()[-1])
-                evidence = verify_membership(run, arm)
-                renderer = renderer or evidence["renderer"]
-                if evidence["renderer"] != renderer:
-                    raise ValueError("配对内渲染器发生变化")
-                events = read_csv(run / "app_events.csv")
-                requested = sum(event["event"] == "UPDATE_REQUEST" for event in events)
-                skipped = sum(event["event"] == "UPDATE_SKIPPED" for event in events)
-                if not requested or requested + skipped != 30:
-                    raise ValueError(f"{label}：采样口径或性能资格无效")
-                for slot, value in helper_values(run).items():
-                    if reference.setdefault(slot, value) != value:
-                        raise ValueError(f"{label}：固定辅助计算结果变更")
-                record["runs"].append(dict(pair=i, arm=arm, path=str(run.relative_to(output)),
-                                           config_sha256=摘要(path), rtg=evidence))
-                save()
-                print(f"{label}: 请求 {requested}，跳过 {skipped}", flush=True)
+        label = f"{SCENE}-{args.arm}-{args.repetition:02}"
+        config = scene_config(SCENE)
+        config["run_id"] = label
+        path = output / f"{label}.json"
+        path.write_text(json.dumps(config, indent=2) + "\n")
+        run = Path(运行([sys.executable, "-m", "runner", "--config", str(path), "--output-root",
+                       str(output / "runs"), "--demo-bin", str(args.demo_bin.resolve()),
+                       "--demo-arg=--arm", f"--demo-arg={args.arm}"]).splitlines()[-1])
+        evidence = verify_membership(run, args.arm)
+        events = read_csv(run / "app_events.csv")
+        # 与 analyze/recheck 一致：只统计测量窗 [warmup, warmup+duration) 内的计划槽。
+        measure = json.loads((run / "config.json").read_text(encoding="utf-8"))["measurement"]
+        lower = measure["start_at_ns"] + measure["warmup_ns"]
+        upper = lower + measure["duration_ns"]
+        requested = skipped = 0
+        for event in events:
+            if event["event"] not in ("UPDATE_REQUEST", "UPDATE_SKIPPED"):
+                continue
+            planned = int(event["planned_ns"])
+            if not (lower <= planned < upper):
+                continue
+            if event["event"] == "UPDATE_REQUEST":
+                requested += 1
+            else:
+                skipped += 1
+        if not requested or requested + skipped != 30:
+            raise ValueError(f"{label}：采样口径或性能资格无效")
+        for slot, value in helper_values(run).items():
+            if reference.setdefault(slot, value) != value:
+                raise ValueError(f"{label}：固定辅助计算结果变更")
+        record["runs"].append(dict(repetition=args.repetition, arm=args.arm,
+                                   path=str(run.relative_to(output)), config_sha256=摘要(path), rtg=evidence))
+        save()
+        print(f"{label}: 请求 {requested}，跳过 {skipped}", flush=True)
         record["status"] = "completed"
     except Exception as error:
         record.update(status="failed", error=str(error))

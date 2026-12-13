@@ -23,3 +23,4 @@ __pycache__/
 /results/
 *.trace.dat
 artifacts/experiment-bundles/
+artifacts/frozen-inputs/
