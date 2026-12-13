@@ -4,6 +4,12 @@
 
 当前主线已经完成真实内核移植、aarch64 VM 启动、Qt GUI/Render 帧控制、trace 验证和 vanilla/RTG 对照。旧 nice 固定策略和 K0–K5/F0 实验已移出主线，不再作为当前实现依据。
 
+## 工作边界
+
+本项目研究 **kernel 如何响应 OpenHarmony 帧调度机制所面对的 UI burst**：测试程序以固定、可重复的 UI/Render 工作负载模拟该场景，并按固定序列重放 OH 帧机制所需的阶段输入和 RTG 控制；内核执行 WALT/RTG/Frame RTG 调度机制，评价帧及时性与资源代价。测试场景是 OH 帧机制语义的可控模型，不是任意 UI 压力。
+
+本项目不实现真实系统中的用户态事件订阅、服务框架或动态场景识别；测试程序以确定性驱动器代替这些事件来源，负责重放约定的帧阶段和控制序列。当前 demo 的阶段顺序和控制时点是否与固定 OH 参考逐项一致，仍需按源码核对；在完成核对前，不宣称已复刻完整 OH 链路。
+
 ## 当前能力
 
 - OpenHarmony WALT/Frame RTG 内核补丁，目标基线为 openEuler `5078a3a23a1e1825ec136485173ec98668cdd640`。
@@ -92,6 +98,7 @@ kernel/rtg/config.fragment
 - [OpenHarmony 机制拆解](docs/openharmony-mechanism-map.md)
 - [测量数据契约](docs/interface-contract.md)
 - [代码边界](docs/code-boundaries.md)
+- [Test bench、setup 与 metric 研究框架](docs/testbench-setup-metric-framework.md)
 - [参考资料](docs/references.md)
 
 本项目与 openEuler 官方不存在隶属关系。
