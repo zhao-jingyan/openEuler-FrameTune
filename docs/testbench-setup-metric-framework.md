@@ -1,4 +1,4 @@
-# Test bench、setup 与 metric：研究框架和下一阶段计划
+# Test bench、setup 与 metric：研究框架与实验口径
 
 ## 研究问题
 
@@ -121,7 +121,9 @@ U5 的关系语义固定为“测试定义的相关 worker 与 UI/Render 线程�
 
 原始摘要及每轮日志保存在本地 `results/ui-frame-dependency-smoke-2e2911cf24f2/`。采样槽全部派发不代表全部按时提交；预热仍可能跳过槽。单轮数据中 T4/T6 多数请求错过截止，原 T2/T5 也出现较高的 miss；这只证明采用相同口径可以观测，并不能证明帧依赖改善或恶化调度，也不能归因于 RTG。这轮没有开启 RTG；下一关是实现并核对 U4/U5 的相同阶段提示和唯一成员差异，再做重复比较。先不根据验收数据更改已冻结的负载或指标。
 
-## 下一阶段工作计划
+## 正式矩阵的原执行计划（已完成）
+
+以下保留当时的验收顺序和条件。实际执行与结果见[分级 RTG 正式矩阵](ui-frame-rtg-results.md)，后续 LP3 单因素复验见 [U2-LP3 报告](u2-llvmpipe-membership.md)。
 
 ### 阶段 1：实现并验收已确认的 Test bench 与 Metric 契约
 
