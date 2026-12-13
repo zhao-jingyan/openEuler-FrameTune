@@ -2,7 +2,140 @@
 
 **报告日期：** 2026-12-13
 **冻结批次：** `frame-rtg-deps-independent-repro`
-**实验结论：** 在当前 openEuler VM 和 Xvfb/llvmpipe 环境中，把参与软件提交的三个 `llvmpipe` worker 加入 Frame RTG，持续降低了软件提交截止错过率和提交 p95。方向稳定，绝对幅度仍受 VM 会话状态影响。
+**实验结论：** 在当前 openEuler VM 和 Xvfb/llvmpipe 环境中，把参与软件提交的三个 `llvmpipe` worker 加入 Frame RTG，持续降低了软件提交截止错过率和延迟 p95。方向稳定，绝对幅度仍受 VM 会话状态影响。
+
+## 研究背景
+
+### 先从帧截止说起
+
+UI 帧不是单个线程的工作。60 Hz 场景每隔 16.67 ms 安排一次更新，后文称为“槽”；应用必须在这段时间内完成更新、渲染和提交。帧路径上任何必要环节被竞争任务推迟到剩余预算之外，都可能造成晚交。
+
+```mermaid
+flowchart LR
+    S["槽到来<br/>16.67 ms 预算"] --> G["GUI 线程<br/>生成本次更新"]
+    G --> R["Render 线程<br/>准备并提交绘制"]
+    R --> W["Mesa llvmpipe worker<br/>软件渲染执行"]
+    W --> F["FRAME_SUBMIT<br/>实验记录的软件提交点"]
+    B["持续 CPU 竞争"] -. 抢占可运行时间 .-> G
+    B -. 抢占可运行时间 .-> R
+    B -. 抢占可运行时间 .-> W
+```
+
+本实验的 VM 没有真机 GPU。Qt 的线程化 OpenGL 由 Mesa llvmpipe 使用 CPU 执行，其中 `llvmpipe-1/2/3` 是实验关注的软件渲染 worker。图示是概念关系，不表示每个 worker 在每一帧中都执行。
+
+普通任务调度看到的是一组可运行任务，不会天然知道 GUI、Render 和 `llvmpipe` worker 正在完成同一帧。即使每个线程都得到公平份额，帧也可能卡在某个环节。
+
+### WALT、RTG 和 Frame RTG
+
+**WALT（Window Assisted Load Tracking，窗口辅助负载跟踪）**按时间窗口估计近期可运行负载和执行需求，为调度器提供负载信号。它不识别哪些线程属于同一帧。
+
+**RTG（Related Thread Group，关联线程组）**把关键线程放进同一组，单独汇总组负载，并让组负载参与 CPU cluster 和频率选择。它不是固定优先级，也不是硬实时保证。
+
+**Frame RTG** 在 RTG 上增加帧语义，跟踪帧率、帧窗口、组负载和 `margin`。OpenHarmony 的用户态组件在动画、build、render、commands 等阶段发送 Begin、Margin 和 End 提示；越接近提交点，组内线程获得的供给越紧迫。
+
+```mermaid
+flowchart TB
+    T["分散的可运行线程"] --> W["WALT<br/>按时间窗口估计近期负载"]
+    W --> R["RTG<br/>把关键线程作为一个组<br/>汇总组负载并影响 CPU/频率供给"]
+    R --> F["Frame RTG<br/>把组需求放进帧窗口<br/>按帧阶段和 margin 调整供给时机"]
+    U["用户态帧感知<br/>发现前台应用、UI/render 和绘帧阶段"] --> R
+    U --> F
+```
+
+三者不是三个互相竞争的调度器：WALT 测量负载，RTG 定义成员，Frame RTG 把组需求对应到帧时间窗口。
+
+OpenHarmony 的完整 `frame_aware_sched` 由两侧组成：应用内组件产生绘帧阶段事件，系统服务识别前台应用和 UI/render 线程，创建 RTG 并管理组生命周期。总体方案是“内核 RTG/Frame RTG + 用户态生命周期和帧阶段策略”。
+
+本项目在 openEuler 上实现了内核机制和最小用户态 ioctl 控制路径：`frametune-demo` 创建组，并加入 GUI/Render 及可选的软件渲染 worker。实验没有接入 OpenHarmony 的完整系统服务、前后台识别和真实应用生命周期，正式 trial 也不发送逐帧 Begin/Margin/End 提示。因此，本轮比较的是组成员范围，不是 OpenHarmony 全套动态帧策略的效果。
+
+OpenHarmony 的公开材料主要解释机制、接口和执行流程；固定源码没有给出当前 openEuler 条件下可复核的 A/B 性能、功耗或公平性结果。因此，我们把机制落到 openEuler，放进可控的 CPU 竞争场景，测量收益是否稳定、代价是什么。
+
+问题最终收窄到组成员边界。GUI 和 Render 已经入组，但线程化软件渲染还会使用同进程的 `llvmpipe` worker。实验不假设三个 worker 在每一帧中承担相同工作，只检验把它们也纳入组后，能否覆盖此前未被保护的帧完成路径：
+
+> 当软件提交依赖 `llvmpipe` worker 时，把实际参与执行的 `llvmpipe-1/2/3` 也加入 Frame RTG，能否比只加入 GUI/Render 更稳定地在截止前完成提交？
+
+实验没有拆分“加入 RTG 组”和“成员被提升到 RT 调度策略”的独立贡献，因此结果只能说明整套成员扩展是否有效。
+
+## 研究问题
+
+核心比较是 Frame RTG 与 Dependencies：两者使用同一内核，区别只在是否把 `llvmpipe-1/2/3` 加入组。Vanilla 提供跨内核基线。“更好”以软件提交截止为准，不等同于屏幕没有掉帧。
+
+## 关键名词
+
+### 宿主机与来宾
+
+**宿主机**是运行 Parallels 的 macOS，负责切换快照、部署文件、导出数据和分析结果。**来宾**是 Parallels 中运行的 openEuler 虚拟机，负责 UI 负载、RTG 控制和原始事件采集。
+
+### 基线快照
+
+基线快照是已经验收的恢复点，包含 openEuler、两个内核镜像、Qt/Xvfb、编译器和 Python 环境、冻结源码包及实验依赖。本轮使用三个快照：
+
+| 快照 | 默认内核 | 用途 |
+| --- | --- | --- |
+| 基础快照 | stock | 实验结束后恢复环境 |
+| Vanilla 快照 | `vanilla-kernel` | 运行 Vanilla |
+| Frame RTG 快照 | `frame-rtg-kernel` | 运行 Frame RTG 和 Dependencies |
+
+### 内核档位
+
+| 内核档位 | 配置 |
+| --- | --- |
+| `vanilla-kernel` | WALT、RTG、Frame RTG 全部关闭 |
+| `frame-rtg-kernel` | WALT + RTG + Frame RTG 开启 |
+
+内核档位不是实验组。Frame RTG 和 Dependencies 使用同一个内核档位。
+
+### 槽
+
+槽是一个预先排定的 UI 更新时间点。T6 使用 60 Hz，槽间隔为 `16.67 ms`；每 60 个槽中只有前 10 个需要更新，因此 3 秒采样窗口共有 30 个活动槽。
+
+### 请求与跳过
+
+每个活动槽必须二选一：
+
+| 事件 | 含义 |
+| --- | --- |
+| `UPDATE_REQUEST` | 应用开始处理该槽并生成 revision；分析时用 revision 关联请求和提交 |
+| `UPDATE_SKIPPED` | 应用已经来不及开始该槽，不生成 revision |
+
+因此每轮应满足 `请求数 + 跳过数 = 30`。
+
+### 软件提交
+
+`FRAME_SUBMIT` 记录 Qt 软件提交点；实验不记录显示器真正呈现的时间。一个请求可能在截止前提交（按时）、截止后提交（晚交），或请求后没有提交。
+
+### 截止时间与错过率
+
+每个请求的截止时间为：
+
+```text
+deadline = planned_ns + 16.67 ms
+```
+
+主指标：
+
+```text
+frame_deadline_miss_rate
+= (实际请求 - 按时提交) / 实际请求
+```
+
+跳过槽没有实际请求，因此不进入这个分母；跳过槽单列报告。按全部计划槽计算时，跳过会被算作没有按时完成。
+
+报告中的 p50 是计划到提交延迟的中位数，p95 是第 95 百分位延迟；后者用于观察中位数看不到的慢提交。
+
+### 独立启动
+
+本轮每次 trial 只运行一个实验组并单独启动 VM，30 个 trial 对应 30 个不同 boot ID。Frame RTG 和 Dependencies 来自不同 boot，只按 repetition 编号匹配，不声称共享同一 VM 会话。
+
+## 三套配置
+
+| 条件 | 组成员 | 内核 | 用户态控制 |
+| --- | --- | --- | --- |
+| Vanilla | 无 | `vanilla-kernel` | 不发 RTG ioctl |
+| Frame RTG | GUI、Render | `frame-rtg-kernel` | `enable`、`createGroup`、`addThread` |
+| Dependencies | GUI、Render、`llvmpipe-1/2/3` | `frame-rtg-kernel` | 在 Frame RTG 基础上继续加 worker |
+
+正式实验不发送逐帧提示。RTG ioctl 主要用于建立组、加入成员和最后销毁组。
 
 ## 冻结信息
 
@@ -23,176 +156,6 @@
 | 图形后端 | `opengl`，线程化渲染 |
 
 30 次启动的内核、配置和环境验收全部通过。每组 10 次启动、300 个计划槽。
-
-## 研究问题
-
-实验回答两个问题：
-
-1. 只把 GUI、Render 加入 Frame RTG，能否改善饱和后台竞争下的软件帧提交？
-2. 再把实际参与软件渲染提交的三个 `llvmpipe` worker 加入 Frame RTG，是否比只加入 GUI/Render 更好？
-
-这里的“更好”以软件提交截止为准，不等同于屏幕没有掉帧。
-
-## 关键名词
-
-### 宿主机与来宾
-
-**宿主机**是运行 Parallels 的 macOS。
-
-**来宾**是 Parallels 中运行的 openEuler 虚拟机。
-
-宿主机负责切换快照、部署文件、导出数据和分析结果。来宾负责实际 UI 负载、RTG 控制和原始事件采集。
-
-### 基线快照
-
-基线快照是已经验收的恢复点，包含：
-
-- openEuler 系统；
-- 两个内核镜像；
-- Qt、Xvfb、编译器和 Python 环境；
-- 冻结源码包；
-- 实验依赖。
-
-本轮使用三个快照：
-
-| 快照 | 默认内核 | 用途 |
-| --- | --- | --- |
-| 基础快照 | stock | 实验结束后恢复环境 |
-| Vanilla 快照 | `vanilla-kernel` | 运行 Vanilla |
-| Frame RTG 快照 | `frame-rtg-kernel` | 运行 Frame RTG 和 Dependencies |
-
-### 内核档位
-
-| 内核档位 | 配置 |
-| --- | --- |
-| `vanilla-kernel` | WALT、RTG、Frame RTG 全部关闭 |
-| `frame-rtg-kernel` | WALT + RTG + Frame RTG 开启 |
-
-内核档位不是实验组。Frame RTG 和 Dependencies 使用同一个内核档位。
-
-### 实验组
-
-| 组 | 含义 |
-| --- | --- |
-| Vanilla | 不建立 RTG 组，不调用 RTG ioctl |
-| Frame RTG | GUI 和 Render 加入 Frame RTG |
-| Frame RTG + Dependencies | GUI、Render 和 `llvmpipe-1/2/3` 加入 Frame RTG |
-
-Dependencies 不是另一套内核，它是在 Frame RTG 内核上扩大组成员。
-
-### 槽
-
-槽是一个预先排定的 UI 更新时间点。T6 使用 60 Hz：
-
-```text
-槽间隔 = 16.67 ms
-```
-
-T6 是突发 UI，每 60 个槽只有前 10 个槽需要更新：
-
-```text
-活动：槽 1～10
-空闲：槽 11～60
-活动：槽 61～70
-```
-
-3 秒正式采样窗口中共有 30 个活动槽。
-
-### 请求与跳过
-
-每个活动槽必须二选一：
-
-```text
-UPDATE_REQUEST
-```
-
-表示应用开始处理该槽，并生成 revision。
-
-```text
-UPDATE_SKIPPED
-```
-
-表示应用已经来不及开始该槽，不生成 revision。
-
-因此每轮应满足：
-
-```text
-请求数 + 跳过数 = 30
-```
-
-### 软件提交
-
-`FRAME_SUBMIT` 记录 Qt 软件提交点。实验不记录显示器真正呈现的时间。
-
-一个请求可能：
-
-```text
-截止前提交  → 按时
-截止后提交  → 晚交
-没有提交    → 请求后未提交
-```
-
-### 截止时间与错过率
-
-每个请求的截止时间为：
-
-```text
-deadline = planned_ns + 16.67 ms
-```
-
-主指标：
-
-```text
-frame_deadline_miss_rate
-= (实际请求 - 按时提交) / 实际请求
-```
-
-跳过槽没有实际请求，因此不进入这个分母；跳过槽单列报告。按全部计划槽计算时，跳过会被算作没有按时完成。
-
-### 独立启动
-
-本轮每一次 trial 只运行一个实验组，并单独启动 VM。30 个 trial 对应 30 个不同 boot ID。
-
-Frame RTG 和 Dependencies 来自不同 boot，只按 repetition 编号进行匹配，不声称共享同一 VM 会话。
-
-## 三套配置
-
-```mermaid
-flowchart LR
-    subgraph V["Vanilla"]
-        VG["GUI"]
-        VR["Render"]
-        VC["不建立 RTG"]
-        VG -.-> VC
-        VR -.-> VC
-    end
-
-    subgraph F["Frame RTG"]
-        FG["GUI"]
-        FR["Render"]
-        FM["Frame RTG 组"]
-        FG --> FM
-        FR --> FM
-    end
-
-    subgraph D["Frame RTG + Dependencies"]
-        DG["GUI"]
-        DR["Render"]
-        DW["llvmpipe-1/2/3"]
-        DM["Frame RTG 组"]
-        DG --> DM
-        DR --> DM
-        DW --> DM
-    end
-```
-
-| 条件 | 组成员 | 内核 | 用户态控制 |
-| --- | --- | --- | --- |
-| Vanilla | 无 | `vanilla-kernel` | 不发 RTG ioctl |
-| Frame RTG | GUI、Render | `frame-rtg-kernel` | `enable`、`createGroup`、`addThread` |
-| Dependencies | GUI、Render、`llvmpipe-1/2/3` | `frame-rtg-kernel` | 在 Frame RTG 基础上继续加 worker |
-
-正式实验不发送逐帧提示。RTG ioctl 主要用于建立组、加入成员和最后销毁组。
 
 ## 实验架构
 
@@ -369,9 +332,7 @@ Dependencies 的 p95 分布最窄，范围约 17.44～20.77 ms。Frame RTG 的�
 | Frame RTG p95 | 26.76 ms | 25.63 ms |
 | Dependencies p95 | 19.48 ms | **18.53 ms** |
 
-历史批次中，Frame RTG 与 Dependencies 共享 boot。本批次三组全部独立启动。两批数据不能合并为一组样本，但可以对照结论方向。
-
-Dependencies 的 miss 中位数完全保持在 23.33%，p95 略有下降。Vanilla 和 Frame RTG 的绝对结果变化较大，说明跨启动状态仍会改变对照组的绝对水平。
+历史批次中 Frame RTG 与 Dependencies 共享 boot，本批次三组全部独立启动，因此两批数据只对照方向、不合并样本。Dependencies 的 miss 中位数保持 23.33%，p95 略有下降；Vanilla 和 Frame RTG 的绝对结果变化较大，说明跨启动状态仍会影响对照组的水平。
 
 ## 可以得出的结论
 
@@ -421,6 +382,21 @@ bash tools/run_parallels_frame_rtg_deps.sh \
 python -m tools.analyze_frame_rtg_deps_recheck \
   results/frame-rtg-deps-independent-repro
 ```
+
+## 资料来源
+
+背景中的 OpenHarmony 机制描述固定到以下资料版本：
+
+- `openharmony/frame_aware_sched` 提交 [`30a8af7c06770211690c1f44a522a530279cc542`](https://github.com/openharmony/frame_aware_sched/tree/30a8af7c06770211690c1f44a522a530279cc542)
+- [OpenHarmony 关联线程组调度特性介绍](https://github.com/openharmony/docs/blob/ed1b94ed6cc2b260dea46f94707239227c1e1345/zh-cn/device-dev/kernel/kernel-standard-sched-rtg.md)
+- [总体架构与用户态/系统服务分工](https://github.com/openharmony/frame_aware_sched/blob/30a8af7c06770211690c1f44a522a530279cc542/README_zh.md)
+- [绘帧阶段事件定义](https://github.com/openharmony/frame_aware_sched/blob/30a8af7c06770211690c1f44a522a530279cc542/common/include/frame_info_const.h)
+- [固定版本中的 Begin/Margin/End 策略](https://github.com/openharmony/frame_aware_sched/blob/30a8af7c06770211690c1f44a522a530279cc542/frameworks/core/frame_aware_collector/src/rme_core_sched.cpp)
+- [前台应用建组及 UI/render 线程加入](https://github.com/openharmony/frame_aware_sched/blob/30a8af7c06770211690c1f44a522a530279cc542/frameworks/core/frame_aware_policy/src/intellisense_server.cpp)
+- [本项目 openEuler Frame RTG 补丁](../kernel/rtg/patches/openEuler-frame-rtg.patch)
+- [本项目 Frame RTG 内核配置](../kernel/rtg/setups/frame-rtg-kernel.config)
+
+本项目侧的线程成员、提交事件和软件渲染条件见 [架构说明](architecture.md)、[复现条件](reproduce.md) 以及 [`demo/main.cpp`](../demo/main.cpp)。这些固定源码说明机制和接口存在，不构成性能收益证明；性能结论只取本报告冻结批次的数据。
 
 ## 证据边界
 
