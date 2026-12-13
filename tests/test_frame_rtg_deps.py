@@ -5,7 +5,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 from tools.lib.ui_run import planned_submit_metrics
-from tools.run_frame_rtg_deps_experiment import METRICS, pairs_summary
+from tools.analyze_frame_rtg_deps_recheck import METRICS, pairs_summary
 
 
 class FrameRtgDepsTests(unittest.TestCase):

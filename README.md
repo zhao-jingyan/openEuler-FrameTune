@@ -33,7 +33,7 @@
 | `vanilla-kernel` | WALT、RTG、Frame RTG 全部关闭 | Vanilla |
 | `frame-rtg-kernel` | WALT + RTG + Frame RTG | Frame RTG、Frame RTG + Dependencies |
 
-已经安装的 kernel release 和 GRUB title 仍保留历史构建后缀，用于匹配黄金快照身份；仓库不再用这些后缀称呼实验条件。
+已经安装的 kernel release 和 GRUB title 仍保留历史构建后缀，用于匹配基线快照身份；仓库不再用这些后缀称呼实验条件。
 
 ## 仓库结构
 
@@ -60,11 +60,13 @@ tools/setup/build_kernel_setup.sh <内核源码目录> frame-rtg-kernel
 # 2. 在宿主运行三组对照
 bash tools/run_parallels_frame_rtg_deps.sh frame-rtg-deps-repro --with-vanilla
 
-# 3. 离线复算表格
+# 3. 外部复算已导出的结果（脚本已自动执行一次）
 python -m tools.analyze_frame_rtg_deps_recheck results/frame-rtg-deps-repro
 ```
 
-实验依赖已验收的 Parallels 黄金快照和本地冻结源码包，详细条件见 [复现说明](docs/reproduce.md)。
+实验依赖已验收的 Parallels 基线快照和本地冻结源码包，详细条件见 [复现说明](docs/reproduce.md)。
+
+宿主机、来宾用户态和内核之间的完整关系见 [架构说明](docs/architecture.md)。
 
 ## 构建
 

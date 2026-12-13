@@ -3,7 +3,9 @@
 ## 固定条件
 
 - 4 vCPU、4096 MiB Parallels VM，openEuler 24.03 LTS SP3 ARM64。
-- 黄金快照：`phase-a-v2-runner-golden-20261212-4c85e46`，ID `9edff75c-fe5f-47a6-909f-abf5776b0e58`。
+- 基础快照：`phase-a-v2-runner-golden-20261212-4c85e46`，ID `9edff75c-fe5f-47a6-909f-abf5776b0e58`。
+- Vanilla 快照：`frame-tune-vanilla-kernel-20261213`，ID `fcdd551a-3729-4209-b787-09236344f56d`。
+- Frame RTG 快照：`frame-tune-frame-rtg-kernel-20261213`，ID `9b2a25d2-4185-4b7a-aed4-c6352e0f2e70`。
 - Qt Quick 6.5.2，Xvfb 下使用线程化 OpenGL，渲染器为 `llvmpipe (LLVM 17.0.6, 128 bits)`。
 - 场景固定为 `T6-helper-detached`：每秒 10 个 UI 突发帧，另有 4 个持续 CPU 后台 worker。
 - 每个实验组 10 轮，每轮 30 个计划槽，共 300 个计划槽。
@@ -21,10 +23,10 @@
 
 ## 运行顺序
 
-宿主入口依次启动：
+宿主入口依次切换以下快照：
 
 ```text
-vanilla-kernel → frame-rtg-kernel → frame-rtg-kernel → vanilla-kernel
+vanilla 快照 → frame-rtg 快照 → frame-rtg 快照 → vanilla 快照
 ```
 
 两个 Vanilla 块各跑 5 轮；两个 Frame RTG 内核块各跑 5 对 Frame RTG / Frame RTG + Dependencies。两块起始顺序相反，用于平衡顺序偏差。
@@ -33,13 +35,24 @@ vanilla-kernel → frame-rtg-kernel → frame-rtg-kernel → vanilla-kernel
 bash tools/run_parallels_frame_rtg_deps.sh frame-rtg-deps-repro --with-vanilla
 ```
 
-脚本会核对黄金快照源码包、demo、内核 release/config、GUI/Render 入组、Mesa worker 身份、实际调度策略、退出状态和逐轮指标资格。失败批次不会进入正式统计。
+脚本会核对基线快照源码包、demo、内核 release/config、GUI/Render 入组、Mesa worker 身份、实际调度策略、退出状态和逐轮指标资格。失败批次不会进入正式统计。
+
+每个启动块结束后，脚本先把来宾中的原始运行目录完整复制到宿主机。四个启动块完成后，
+宿主机再执行修订关联、指标计算和批量复核，并写出：
+
+```text
+results/frame-rtg-deps-repro/recheck.json
+```
+
+来宾不生成最终性能指标。
 
 ## 离线复算
 
 ```bash
 python -m tools.analyze_frame_rtg_deps_recheck results/frame-rtg-deps-repro
 ```
+
+上面的命令主要用于对已经导出的批次重新分析；正常入口会自动执行一次。
 
 期望核心输出：
 

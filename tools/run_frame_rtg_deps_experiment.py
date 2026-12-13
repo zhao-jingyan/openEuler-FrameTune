@@ -1,16 +1,13 @@
-"""比较 Vanilla、Frame RTG 和 Frame RTG + Dependencies 三套条件。"""
+"""采集 Vanilla、Frame RTG 和 Frame RTG + Dependencies 三套条件的原始证据。"""
 
 import argparse
 import json
 from pathlib import Path
-from statistics import median
 import sys
 
-from analyze.main import analyze
-from analyze.revisions import audit
 from experiments.ui_bench import scene_config
 from tools.lib.runtime import ROOT, 停止显示, 启动显示, 摘要, 运行
-from tools.lib.ui_run import helper_values, planned_submit_metrics, validate_hints
+from tools.lib.ui_run import helper_values, read_csv, validate_hints
 
 
 SCENE = "T6-helper-detached"
@@ -21,10 +18,6 @@ PAIRS = 10
 # 宿主复核的是来宾记录，策略编号和标志位均取 Linux ABI。
 RESET_ON_FORK = 0x40000000
 LINUX_RT_POLICIES = (1, 2)  # SCHED_FIFO、SCHED_RR
-METRICS = ("frame_deadline_miss_rate", "plan_to_submit_p50_ns", "plan_to_submit_p95_ns", "update_skipped_count",
-           "frame_unsubmitted_count", "frame_on_time_count", "background_tasks_per_s")
-
-
 def verify_membership(run, arm):
     messages = [json.loads(line) for line in (run / "lifecycle.jsonl").read_text().splitlines()]
     ready, done = (next(row for row in messages if row["module"] == "demo" and row["event"] == event)
@@ -54,24 +47,6 @@ def verify_membership(run, arm):
     if arm == "vanilla" and group is not None:
         raise ValueError("vanilla 不应有 RTG 组")
     return dict(renderer=details["mesa_renderer"], before=before, after=after, **evidence)
-
-
-def pairs_summary(runs, pairs):
-    paired = []
-    for i in range(1, pairs + 1):
-        rows = {row["arm"]: row["metrics"] for row in runs if row["pair"] == i}
-        a, b = (rows[arm] for arm in ARMS)
-        paired.append(dict(pair=i, delta={key: b[key] - a[key] for key in METRICS
-                                          if a[key] is not None and b[key] is not None}))
-    return dict(pairs=paired, metrics={key: dict(frame_rtg=median([r["metrics"][key] for r in runs
-                                    if r["arm"] == "frame-rtg" and r["metrics"][key] is not None]),
-                                 frame_rtg_deps=median([r["metrics"][key] for r in runs
-                                    if r["arm"] == "frame-rtg-deps" and r["metrics"][key] is not None]),
-                                 paired_delta=median(deltas), lower=sum(d < 0 for d in deltas),
-                                 higher=sum(d > 0 for d in deltas), ties=sum(d == 0 for d in deltas))
-                            for key in METRICS if (deltas := [p["delta"][key] for p in paired if key in p["delta"]])})
-
-
 def main():
     cli = argparse.ArgumentParser(description=__doc__)
     cli.add_argument("--output", type=Path, required=True)
@@ -116,25 +91,18 @@ def main():
                 renderer = renderer or evidence["renderer"]
                 if evidence["renderer"] != renderer:
                     raise ValueError("配对内渲染器发生变化")
-                k1 = audit(run, record=True)
-                summary = analyze(run)
-                metrics = summary["metrics"]
-                planned, requested, skipped = (metrics[f"update_{k}_count"] for k in ("planned", "requested", "skipped"))
-                if not summary["eligibility"]["performance_comparison"] or not requested or planned != 30 or planned != requested + skipped:
+                events = read_csv(run / "app_events.csv")
+                requested = sum(event["event"] == "UPDATE_REQUEST" for event in events)
+                skipped = sum(event["event"] == "UPDATE_SKIPPED" for event in events)
+                if not requested or requested + skipped != 30:
                     raise ValueError(f"{label}：采样口径或性能资格无效")
                 for slot, value in helper_values(run).items():
                     if reference.setdefault(slot, value) != value:
                         raise ValueError(f"{label}：固定辅助计算结果变更")
-                metrics.update(planned_submit_metrics(run, json.loads((run / "config.json").read_text())))
-                for key in METRICS:
-                    if key not in metrics:
-                        raise ValueError(f"缺少冻结指标：{key}")
-                record["runs"].append(dict(pair=i, arm=arm, path=str(run.relative_to(output)), metrics=metrics,
-                                           config_sha256=摘要(path), k1=k1, rtg=evidence))
+                record["runs"].append(dict(pair=i, arm=arm, path=str(run.relative_to(output)),
+                                           config_sha256=摘要(path), rtg=evidence))
                 save()
-                print(f"{label}: {metrics['frame_deadline_miss_count']}/{requested} miss；{skipped} 跳过", flush=True)
-        if not vanilla:
-            record["summary"] = pairs_summary(record["runs"], pairs)
+                print(f"{label}: 请求 {requested}，跳过 {skipped}", flush=True)
         record["status"] = "completed"
     except Exception as error:
         record.update(status="failed", error=str(error))

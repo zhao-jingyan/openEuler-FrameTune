@@ -2,8 +2,9 @@
   "manifest_version": "frame-tune-boot-setup-v1",
   "platform": "openEuler-24.03-LTS-SP3-aarch64",
   "boot_selection": {
-    "method": "grub2-reboot-title",
+    "method": "parallels-snapshot-saved-entry",
     "forbidden_methods": [
+      "grub2-reboot-per-run",
       "grub2-reboot-index",
       "grubby-index"
     ]
@@ -58,6 +59,6 @@
     "system_trusted_keys": "",
     "system_trusted_keys_reason": "固定源码树缺少发行版 config 引用的 certs/openeuler-cert.pem，因此统一设空。",
     "patch_sha256": "4ff3fda741855e39f3d4eec5b42728b3340ec6e802998ded2a9715f4f7c54bb5",
-    "boot_selection": "完整 GRUB menuentry title；不使用序号。"
+    "boot_selection": "内核默认项固化在各自 Parallels 快照中；实验入口只切换快照。"
   }
 }

@@ -63,4 +63,4 @@ bash tools/run_parallels_frame_rtg_deps.sh frame-rtg-deps-repro --with-vanilla
 python -m tools.analyze_frame_rtg_deps_recheck results/frame-rtg-deps-repro
 ```
 
-原始数据保留在本地忽略目录，不进入 Git。VM 已恢复到黄金快照。
+原始数据保留在本地忽略目录，不进入 Git。VM 已恢复到基线快照。

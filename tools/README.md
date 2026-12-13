@@ -16,9 +16,9 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `run_parallels_frame_rtg_deps.sh` | 宿主侧依次运行三组实验 |
-| `run_frame_rtg_deps_experiment.py` | 来宾侧执行一组对照 |
-| `analyze_frame_rtg_deps_recheck.py` | 离线审核并复算三组结果 |
+| `run_parallels_frame_rtg_deps.sh` | 宿主侧运行实验、导出原始数据并自动分析 |
+| `run_frame_rtg_deps_experiment.py` | 来宾侧只执行采集和原始证据导出 |
+| `analyze_frame_rtg_deps_recheck.py` | 宿主机离线审核并复算三组结果 |
 
 ## 环境入口
 

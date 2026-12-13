@@ -1,7 +1,9 @@
 # 实验宿主的共享启动流程；由批次脚本引用，不能直接执行。
 # 只操作已经验收的专用实验 VM；不硬编码 DHCP 地址。
 vm=af9fb72b-a54e-4c12-8620-4a57777000be
-snap=9edff75c-fe5f-47a6-909f-abf5776b0e58
+base_snap=${FRAMETUNE_BASE_SNAPSHOT:-9edff75c-fe5f-47a6-909f-abf5776b0e58}
+vanilla_snap=${FRAMETUNE_VANILLA_SNAPSHOT:-fcdd551a-3729-4209-b787-09236344f56d}
+frame_rtg_snap=${FRAMETUNE_FRAME_RTG_SNAPSHOT:-9b2a25d2-4185-4b7a-aed4-c6352e0f2e70}
 guest_src=FrameTune-4c85e4649dfd/FrameTune-4c85e4649dfd
 guest_python='"$HOME/FrameTune-86346d5c28d6/.venv/bin/python"'
 bundle=frametune-experiment-4c85e4649dfd.tar.gz
@@ -36,22 +38,25 @@ wait_kernel() {
 }
 
 restore() {
-  echo "恢复黄金快照"
-  prlctl snapshot-switch "$vm" -i "$snap"
+  echo "恢复 stock 基线快照"
+  prlctl snapshot-switch "$vm" -i "$base_snap"
   if ! prlctl status "$vm" | grep -q 'running'; then prlctl start "$vm"; fi
   wait_kernel "$stock"
-  remote 'test ! -e /tmp/.X11-unix/X99 && sudo -n grub2-editenv list'
+  remote 'test ! -e /tmp/.X11-unix/X99'
 }
 
 boot_setup() {
-  local setup=$1 title release old
-  restore
-  old=$boot_id
+  local setup=$1 release snapshot
+  case "$setup" in
+    vanilla-kernel) snapshot=$vanilla_snap ;;
+    frame-rtg-kernel) snapshot=$frame_rtg_snap ;;
+    *) echo "未知内核快照：$setup" >&2; return 2 ;;
+  esac
   release=$(manifest_get "$setup" kernel_release)
-  title=$(manifest_get "$setup" menuentry_title)
-  remote "sudo -n grub2-reboot '$title' && sudo -n grub2-editenv list | grep -Fx -- 'next_entry=$title'"
-  remote 'sudo -n systemctl reboot --no-block' || [[ $? == 255 ]]
-  wait_kernel "$release" "$old"
+  echo "切换到 ${setup} 快照"
+  prlctl snapshot-switch "$vm" -i "$snapshot"
+  if ! prlctl status "$vm" | grep -q 'running'; then prlctl start "$vm"; fi
+  wait_kernel "$release"
   remote "cd '$guest_src' && printf '%s\n' '$demo_sha  build/root/demo/frametune-demo' '$bench_sha  configs/e1-heavy.json' \"$bundle_sha  \$HOME/$bundle\" | sha256sum -c"
   echo "已验证 ${setup} 的冻结输入，boot ID: ${boot_id}"
 }

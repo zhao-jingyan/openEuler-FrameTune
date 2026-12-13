@@ -15,7 +15,7 @@ import sys
 import time
 import uuid
 
-from tools.validate_run import SCHEMA_PATH, _check_schema, _read_json, _reject_constant, _unique_object, validate_run
+from tools.validate_run import SCHEMA_PATH, _check_schema, _read_json, _reject_constant, _unique_object
 from tools.ui_schedule import HELPER_SCENES, STEADY_SCENE, UI_SCENES
 
 ROOT = SCHEMA_PATH.parent.parent
@@ -311,10 +311,6 @@ def run(args, config, schema, cpus):
             for name, process in processes.items():
                 status["exit_codes"][name] = process.returncode
             write_json(folder / "status.json", status)
-            issues = validate_run(folder)
-            if issues:
-                status["issues"].extend(dict.fromkeys(issues[:25]))
-                raise RunError("运行目录校验失败")
         except (RunError, OSError, ValueError, subprocess.SubprocessError) as exc:
             code = exc.code if isinstance(exc, RunError) else 5
             state = "interrupted" if code in (130, 143) else "failed"

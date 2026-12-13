@@ -15,10 +15,15 @@ source_sha=c0882c95683276f26e15edb1469994fbb295a0b59585a2f2aab0d25f22233269
 printf '%s  %s\n' "$source_sha" "$frozen" | shasum -a 256 -c
 lock_vm
 mkdir "$out"
-files=(demo/main.cpp src/frametune/CMakeLists.txt
+files=(bin/frametune-background configs/boot-setup-manifest.json configs/e1-heavy.json
+       demo/main.cpp experiments/__init__.py experiments/ui_bench.py
+       runner/__init__.py runner/__main__.py runner/main.py
+       runner/background/__init__.py runner/background/main.py runner/background/workload.py
+       schemas/contract-v1.schema.json
+       src/frametune/CMakeLists.txt
        src/frametune/backend/linux_rtg.cpp src/frametune/include/frametune/linux_rtg.hpp
        tools/__init__.py tools/lib/__init__.py tools/lib/runtime.py
-       tools/lib/ui_run.py
+       tools/lib/ui_run.py tools/ui_schedule.py tools/validate_run.py
        tools/setup/__init__.py tools/setup/verify_boot_setup.py tools/setup/probe_environment.py
        tools/run_frame_rtg_deps_experiment.py)
 tar -C "$repo" -czf "$out/overlay.tar.gz" "${files[@]}"
@@ -67,4 +72,12 @@ else
   prepare frame-rtg-kernel
   run_pair_batch smoke --smoke
   run_pair_batch data
+fi
+
+if [[ $mode == --with-vanilla ]]; then
+  analysis_python="$repo/.venv/bin/python"
+  [[ -x $analysis_python ]] || analysis_python=python3
+  (cd "$repo" && PYTHONDONTWRITEBYTECODE=1 "$analysis_python" -B \
+    -m tools.analyze_frame_rtg_deps_recheck "$out") > "$out/recheck.json"
+  echo "外部分析：$out/recheck.json"
 fi
