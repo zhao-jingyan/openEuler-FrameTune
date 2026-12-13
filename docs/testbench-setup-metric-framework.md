@@ -151,6 +151,10 @@ U5 的关系语义固定为“测试定义的相关 worker 与 UI/Render 线程�
 
 先运行 vanilla 和最小优化 setup 的筛选轮；确认数据完整后再按预定重复数运行正式矩阵。按场景报告提交时延和掉帧率，并分别比较 User 信息增量与 Kernel 能力增量。结果只支持对应场景、setup 和观测指标的结论。
 
+执行分支 `experiment/ui-frame-rtg-setups`。U0 在 `S0-matched`；U1–U5 在不带 LIMIT 的 `S3-frame-rtg`。每场景／setup 9 轮，邻接重复正反顺序交替；三组配对均跑 U0–U4，U5 只跑实际依赖侧。另起筛选轮核对 GUI、Render、辅助线程实际分组、调度类及时序，筛选数据不并入正式矩阵。
+
+U2 只建组；U3 从发出请求后开启逐修订窗口；U4/U5 使用完全相同的 `Begin(0)`、Build `-3`、渲染前 `-5`、渲染后且软件提交前 `-13`，同修订软件提交时结束。若尚未结束便派发下一请求，先关闭旧窗口；排空时关闭仍活动的窗口。Qt 回调是合成 bench 的映射，不等同于 OH 服务事件。原 `--rtg` 路径保留给历史复现，新矩阵使用 `--rtg-profile`。复跑入口为 `python -m tools.run_ui_rtg_matrix`；`screen` 用于验收，`vanilla` 和 `full` 生成正式矩阵。
+
 ## 对既有工作的定位
 
 VM 配置、黄金快照、内核移植、RTG ioctl smoke、trace 和 Phase A 性能测量都保留为重要实验基础。Phase A 结果回答了既有 bench 下内核 setup 的总体差异；新阶段在此基础上实现 F3 UI burst，并增加 User 信息策略维度。S0–S4 继续用于辨认内核能力差异，但须与 U0–U5 策略梯分别记录。只对新场景或缺失的策略对照补测；不因研究框架更新而重跑已经有效的历史条件。

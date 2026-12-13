@@ -47,6 +47,10 @@ constexpr qint64 maxSlots = 120'000;
 constexpr qint64 burstCycle = 60, burstActive = 10;
 volatile std::sig_atomic_t stopSignal = 0;
 
+enum class RtgPolicy { None, Legacy, U2, U3, U4, U5 };
+
+qint64 nowNs();
+
 class RtgController {
 public:
     enum class Stage {
@@ -55,8 +59,10 @@ public:
         Submit,
     };
 
-    explicit RtgController(int gui_tid)
+    explicit RtgController(int gui_tid, RtgPolicy policy, size_t maxFrames) : policy_(policy)
     {
+        if (policy_ >= RtgPolicy::U3)
+            frames_.reserve(maxFrames);
         if (!frametune::LinuxRtg::available())
             throw std::runtime_error("当前内核没有 RTG 控制节点");
         require(rtg_.enable(), "启用 RTG");
@@ -80,6 +86,75 @@ public:
     }
 
     int groupId() const noexcept { return group_id_; }
+    bool legacy() const noexcept { return policy_ == RtgPolicy::Legacy; }
+
+    QJsonObject observeMember(int tid, bool expected)
+    {
+        const auto found = rtg_.searchGroup(tid);
+        require(found, "查询 RTG 组成员");
+        if (*found.value != (expected ? group_id_ : 0))
+            throw std::runtime_error("实际 RTG 分组与设定不符");
+        sched_param params{};
+        const int policy = sched_getscheduler(tid);
+        if (policy < 0 || sched_getparam(tid, &params) != 0)
+            throw std::runtime_error("无法观测 RTG 线程调度策略");
+        return {{"tid", tid}, {"group", *found.value}, {"policy", policy}, {"priority", params.sched_priority}};
+    }
+
+    void beginRevision(qint64 revision)
+    {
+        if (policy_ < RtgPolicy::U3)
+            return;
+        std::lock_guard lock(mutex_);
+        if (!closeRevision("superseded") || !checked(rtg_.beginFrame(0), "开始修订"))
+            return;
+        frames_.push_back({revision, nowNs()});
+        active_ = true;
+        ++begun_frames_;
+        if (policy_ >= RtgPolicy::U4 && checked(rtg_.setMargin(-3), "设置 Build 裕量"))
+            frames_.back().build = nowNs();
+    }
+
+    void renderRevision(qint64 revision, bool beforeSubmit)
+    {
+        if (policy_ < RtgPolicy::U4 || !revision)
+            return;
+        std::lock_guard lock(mutex_);
+        if (!active_ || frames_.back().revision != revision)
+            return;
+        auto &row = frames_.back();
+        auto &stamp = beforeSubmit ? row.preSubmit : row.render;
+        if (!stamp && checked(rtg_.setMargin(beforeSubmit ? -13 : -5), "设置渲染阶段裕量"))
+            stamp = nowNs();
+    }
+
+    void endRevision(qint64 revision, const char *reason)
+    {
+        if (policy_ < RtgPolicy::U3)
+            return;
+        std::lock_guard lock(mutex_);
+        if (active_ && (!revision || frames_.back().revision == revision))
+            closeRevision(reason);
+    }
+
+    bool save(const QString &path) const
+    {
+        QSaveFile file(path);
+        if (!file.open(QIODevice::WriteOnly))
+            return false;
+        const QByteArray header("revision,begin_ns,build_ns,render_ns,pre_submit_ns,end_ns,end_reason\n");
+        if (file.write(header) != header.size())
+            return false;
+        for (const auto &frame : frames_) {
+            QByteArray row;
+            for (auto value : {frame.revision, frame.begin, frame.build, frame.render, frame.preSubmit, frame.end})
+                row += QByteArray::number(value) + ',';
+            row += QByteArray(frame.reason) + '\n';
+            if (file.write(row) != row.size())
+                return false;
+        }
+        return file.commit();
+    }
 
     bool ensureThread(int tid)
     {
@@ -168,6 +243,32 @@ public:
     }
 
 private:
+    struct HintFrame {
+        qint64 revision, begin, build = 0, render = 0, preSubmit = 0, end = 0;
+        const char *reason = "";
+    };
+
+    template <typename T>
+    bool checked(const frametune::RtgResult<T> &result, const char *operation)
+    {
+        if (!result)
+            setError(operation, result);
+        return bool(result);
+    }
+
+    bool closeRevision(const char *reason)
+    {
+        if (!active_)
+            return true;
+        if (!checked(rtg_.endFrame(), "关闭修订"))
+            return false;
+        frames_.back().end = nowNs();
+        frames_.back().reason = reason;
+        active_ = false;
+        ++ended_frames_;
+        return true;
+    }
+
     template <typename T>
     void require(const frametune::RtgResult<T>& result, const char* operation)
     {
@@ -190,6 +291,8 @@ private:
     }
 
     frametune::LinuxRtg rtg_;
+    RtgPolicy policy_;
+    std::vector<HintFrame> frames_;
     int group_id_{-1};
     bool active_{};
     std::uint64_t joined_threads_{};
@@ -347,6 +450,7 @@ public:
     }
 
     QJsonObject identity() const { return lane.identity({"frame_helper"}); }
+    int tid() const { return int(lane.tid); }
 
     bool save(const QString &path) const
     {
@@ -472,8 +576,8 @@ QString graphicsName(QSGRendererInterface::GraphicsApi api)
 
 class Run : public QObject {
 public:
-    Run(const QString &runDirectory, bool rtgEnabled)
-        : directory(runDirectory)
+    Run(const QString &runDirectory, RtgPolicy policy)
+        : directory(runDirectory), policy(policy)
     {
         const auto config = readConfig(directory);
         runId = config.value("run_id").toString();
@@ -486,6 +590,8 @@ public:
         burst = scene == "waveform-burst-v1" || scene == "waveform-burst-helper-detached-v1" ||
             scene == "waveform-burst-helper-required-v1";
         const bool withHelper = helperDetached || helperRequired;
+        if (policy == RtgPolicy::U5 && !helperRequired)
+            throw std::runtime_error("U5 只用于帧实际依赖辅助结果的场景");
         if (config.value("schema_version").toString() != version ||
             !QRegularExpression("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$").match(runId).hasMatch() ||
             (scene != "waveform-v1" && scene != "waveform-burst-v1" && !withHelper) ||
@@ -513,8 +619,8 @@ public:
         // 基本循环的两个角色使用同一个缓冲区和线程身份。
         gui.events.reserve(gui.events.capacity() + render.events.capacity());
         gui.begin();
-        if (rtgEnabled)
-            rtgController = std::make_unique<RtgController>(int(gui.tid));
+        if (policy != RtgPolicy::None)
+            rtgController = std::make_unique<RtgController>(int(gui.tid), policy, size_t(slotCount));
         if (withHelper)
             helper = std::make_unique<FrameHelper>(size_t(slotCount), seed);
 
@@ -531,26 +637,31 @@ public:
         item->compute(seed, 0, 0, 1);
         item->consumed = [this](qint64 revision) {
             paintedRevision = revision;
+            framePaintedRevision = revision;
             if (frame && revision)
                 renderLane().record({nowNs(), Consume, 0, revision, frame});
         };
         connect(window.get(), &QQuickWindow::beforeFrameBegin, this, [this] {
             frame = recording.load(std::memory_order_acquire) ? ++frameCount : 0;
             frameEnded = false;
+            framePaintedRevision = 0;
             if (frame)
                 renderLane().record({nowNs(), FrameBegin, 0, 0, frame});
         }, Qt::DirectConnection);
         connect(window.get(), &QQuickWindow::beforeRendering, this, [this] {
             if (frame)
                 renderLane().record({nowNs(), RenderBegin, 0, 0, frame});
-            if (rtgController) {
+            if (rtgController && rtgController->legacy()) {
                 rtgController->ensureThread(int(currentTid()));
                 rtgController->setStage(RtgController::Stage::Render);
-            }
+            } else if (rtgController && frame)
+                rtgController->renderRevision(framePaintedRevision, false);
         }, Qt::DirectConnection);
         connect(window.get(), &QQuickWindow::afterRendering, this, [this] {
             if (frame)
                 renderLane().record({nowNs(), RenderEnd, 0, 0, frame});
+            if (frame && rtgController && !rtgController->legacy())
+                rtgController->renderRevision(framePaintedRevision, true);
         }, Qt::DirectConnection);
         connect(window.get(), &QQuickWindow::frameSwapped, this,
                 [this, source = window.get()] { onSwap(*source); }, Qt::DirectConnection);
@@ -595,6 +706,8 @@ private:
     static constexpr qint64 maxRunNs = 600'000'000'000;
     QDir directory;
     QString runId, backend;
+    RtgPolicy policy;
+    QJsonObject membership;
     Lane gui{"gui-1"}, render{"render-1"};
     QTimer timer, watchdog;
     std::unique_ptr<QSocketNotifier> stdinNotifier;
@@ -609,7 +722,7 @@ private:
     bool ready = false, drained = false, finished = false;
     bool burst = false, helperRequired = false;
     qint64 period = 0, span = 0, slotCount = 0, start = 0, nextSlot = 1, revision = 0;
-    qint64 frameCount = 0, frame = 0, paintedRevision = 0;
+    qint64 frameCount = 0, frame = 0, paintedRevision = 0, framePaintedRevision = 0;
     quint64 seed = 0;
     int transforms = 0;
 
@@ -649,12 +762,28 @@ private:
                         fail("没有可用的 Qt Quick 图形后端", 3);
                         return;
                     }
+                    if (rtgController && !rtgController->legacy()) {
+                        try {
+                            const auto renderTid = int(render.tid ? render.tid : gui.tid);
+                            if (!rtgController->ensureThread(renderTid) ||
+                                (policy == RtgPolicy::U5 && !rtgController->ensureThread(helper->tid())))
+                                throw std::runtime_error(rtgController->error());
+                            membership = {{"gui", rtgController->observeMember(int(gui.tid), true)},
+                                          {"render", rtgController->observeMember(renderTid, true)}};
+                            if (helper)
+                                membership["frame_helper"] = rtgController->observeMember(helper->tid(), policy == RtgPolicy::U5);
+                        } catch (const std::exception &error) {
+                            fail(QString::fromUtf8(error.what()), 6);
+                            return;
+                        }
+                    }
                     backend = actualBackend;
                     ready = true;
                     lifecycle("ready", {{"version", version}, {"qt_version", qVersion()},
                         {"graphics_backend", backend}, {"render_loop", render.tid ? "threaded" : "basic"},
                         {"platform", QGuiApplication::platformName()},
-                        {"rtg_group", rtgController ? QJsonValue(rtgController->groupId()) : QJsonValue()}},
+                        {"rtg_group", rtgController ? QJsonValue(rtgController->groupId()) : QJsonValue()},
+                        {"rtg_membership", membership}},
                         identities());
                 }, Qt::QueuedConnection);
             } catch (const std::exception &error) {
@@ -664,11 +793,12 @@ private:
         }
         if (frame && !frameEnded && paintedRevision) {
             renderLane().record({nowNs(), Submit, 0, paintedRevision, frame});
-            if (rtgController) {
+            if (rtgController && rtgController->legacy()) {
                 rtgController->ensureThread(int(currentTid()));
                 rtgController->setStage(RtgController::Stage::Submit);
                 rtgController->endFrame();
-            }
+            } else if (rtgController && framePaintedRevision)
+                rtgController->endRevision(framePaintedRevision, "submit");
             frameEnded = true;
         }
     }
@@ -742,11 +872,12 @@ private:
                 recording.store(true, std::memory_order_release);
                 gui.record({time, Request, id, revision, 0, 0, start + (id - 1) * period});
                 gui.record({nowNs(), StageBegin, 0, revision, 0, revision});
-                if (rtgController) {
+                if (rtgController && rtgController->legacy()) {
                     rtgController->ensureThread(int(currentTid()));
                     if (rtgController->beginFrame())
                         rtgController->setStage(RtgController::Stage::Build);
-                }
+                } else if (rtgController)
+                    rtgController->beginRevision(revision);
                 if (helper)
                     helper->submit(id);
                 item->compute(seed, id, revision, transforms);
@@ -822,8 +953,10 @@ private:
         stdinNotifier->setEnabled(false);
         recording.store(false, std::memory_order_release);
         closing.store(true, std::memory_order_release);
-        if (rtgController)
+        if (rtgController && rtgController->legacy())
             rtgController->endFrame();
+        else if (rtgController)
+            rtgController->endRevision(0, "drain");
         if (rtgController && !rtgController->error().empty() &&
             code == 0 && why.isEmpty()) {
             why = QString::fromStdString(rtgController->error());
@@ -852,7 +985,8 @@ private:
         exporter = std::thread([this, why, code, lost, rtg_error,
                                 rtg_joined_threads, rtg_begun_frames,
                                 rtg_ended_frames] {
-            const bool saved = writeCsv(lost) && (!helper || helper->save(directory.filePath("frame_helper.csv")));
+            const bool saved = writeCsv(lost) && (!helper || helper->save(directory.filePath("frame_helper.csv"))) &&
+                (!rtgController || rtgController->legacy() || rtgController->save(directory.filePath("rtg_hints.csv")));
             QMetaObject::invokeMethod(this, [this, why, code, lost, saved,
                                              rtg_error,
                                              rtg_joined_threads, rtg_begun_frames,
@@ -882,20 +1016,30 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc == 2 && QByteArray(argv[1]) == "--help") {
-        std::puts("frametune-demo --run-dir DIR [--rtg]\n"
+        std::puts("frametune-demo --run-dir DIR [--rtg | --rtg-profile u2|u3|u4|u5]\n"
                   "运行固定输入 Qt Quick 波形并导出 v1 应用事件；指定 --rtg 时直接驱动 openEuler RTG 内核接口。");
         return 0;
     }
     QString directory;
-    bool rtgEnabled = false;
+    RtgPolicy policy = RtgPolicy::None;
     for (int index = 1; index < argc; ++index) {
         const QByteArray argument(argv[index]);
         if (argument == "--run-dir" && index + 1 < argc) {
             directory = QString::fromLocal8Bit(argv[++index]);
-        } else if (argument == "--rtg") {
-            rtgEnabled = true;
+        } else if (argument == "--rtg" && policy == RtgPolicy::None) {
+            policy = RtgPolicy::Legacy;
+        } else if (argument == "--rtg-profile" && index + 1 < argc && policy == RtgPolicy::None) {
+            const QByteArray name(argv[++index]);
+            if (name == "u2") policy = RtgPolicy::U2;
+            else if (name == "u3") policy = RtgPolicy::U3;
+            else if (name == "u4") policy = RtgPolicy::U4;
+            else if (name == "u5") policy = RtgPolicy::U5;
+            else {
+                std::fputs("未知 RTG 分级\n", stderr);
+                return 2;
+            }
         } else {
-            std::fputs("用法：frametune-demo --run-dir DIR [--rtg]\n", stderr);
+            std::fputs("无效参数；请运行 frametune-demo --help\n", stderr);
             return 2;
         }
     }
@@ -917,7 +1061,7 @@ int main(int argc, char **argv)
         return 3;
     }
     try {
-        Run run(directory, rtgEnabled);
+        Run run(directory, policy);
         return app.exec();
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());
