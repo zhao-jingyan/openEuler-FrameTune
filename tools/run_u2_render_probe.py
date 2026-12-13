@@ -4,6 +4,7 @@ import argparse
 from collections import defaultdict
 import json
 from pathlib import Path
+import shlex
 import sys
 
 from analyze.alignment import verify_parsed_alignment
@@ -19,6 +20,23 @@ from tools.validate_run import validate_run
 SCENE = "T6-helper-detached"
 REPETITIONS = 5
 DEMO_SHA = "a2abf690a7fa6410a3cdc7b9197a65b05757e90dbe25a40f1348b7682f3cc0e2"
+
+
+def swap_wrapper(output, demo, probe):
+    # 只插桩 demo；调度采集器、Xvfb 和后台任务不继承这些变量。
+    wrapper = output / "demo-swap-wrapper"
+    wrapper.write_text("#!/bin/sh\n"
+                       "run_dir= previous=\n"
+                       "for arg do\n"
+                       "  if [ \"$previous\" = --run-dir ]; then run_dir=$arg; fi\n"
+                       "  previous=$arg\n"
+                       "done\n"
+                       "[ -n \"$run_dir\" ] || exit 2\n"
+                       f"export LD_PRELOAD={shlex.quote(str(probe.resolve()))}\n"
+                       "export FRAMETUNE_SWAP_TRACE=\"$run_dir/swap-api.csv\"\n"
+                       f"exec {shlex.quote(str(demo.resolve()))} \"$@\"\n")
+    wrapper.chmod(0o700)
+    return wrapper
 
 
 def render_paths(events, intervals, lower, upper, period):
@@ -83,12 +101,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--demo-bin", type=Path, required=True)
+    parser.add_argument("--swap-probe", type=Path)
     args = parser.parse_args()
     if 摘要(args.demo_bin) != DEMO_SHA:
         parser.error("demo 与冻结 U2 矩阵不一致")
     output = args.output.resolve()
     output.mkdir(parents=True)
     record = dict(scene=SCENE, profile="u2", demo_sha256=DEMO_SHA, status="running", runs=[])
+    demo = args.demo_bin.resolve()
+    if args.swap_probe:
+        record["swap_probe_sha256"] = 摘要(args.swap_probe)
+        demo = swap_wrapper(output, demo, args.swap_probe)
 
     def save():
         (output / "probe.json").write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
@@ -106,7 +129,7 @@ def main():
             config_file = output / (config["run_id"] + ".json")
             config_file.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
             run = Path(运行([sys.executable, "-m", "runner", "--config", str(config_file), "--output-root", str(output / "runs"),
-                           "--demo-bin", str(args.demo_bin.resolve()), "--demo-arg=--rtg-profile", "--demo-arg=u2",
+                           "--demo-bin", str(demo), "--demo-arg=--rtg-profile", "--demo-arg=u2",
                            "--collector-sudo"]).splitlines()[-1])
             evidence = validate_hints(run, "u2")
             parsed = {}
