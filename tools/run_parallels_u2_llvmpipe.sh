@@ -2,7 +2,7 @@
 # 只改用户态成员开关，黄金快照、内核、场景和指标保持原样。
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
-source "$repo/tools/parallels_phase_a_vm.sh"
+source "$repo/tools/lib/parallels_vm.sh"
 batch=${1-}
 mode=${2-}
 if [[ $# -gt 2 || ! $batch =~ ^ui-u2-lp3-[[:alnum:]-]+$ || ( -n $mode && $mode != --with-vanilla ) ]]; then
@@ -15,7 +15,10 @@ source_sha=c0882c95683276f26e15edb1469994fbb295a0b59585a2f2aab0d25f22233269
 printf '%s  %s\n' "$source_sha" "$frozen" | shasum -a 256 -c
 lock_vm
 mkdir "$out"
-files=(demo/main.cpp tools/run_ui_rtg_matrix.py tools/run_u2_llvmpipe_experiment.py)
+files=(demo/main.cpp tools/__init__.py tools/lib/__init__.py tools/lib/runtime.py
+       tools/lib/ui_run.py
+       tools/setup/__init__.py tools/setup/verify_boot_setup.py tools/setup/probe_environment.py
+       tools/run_u2_llvmpipe_experiment.py)
 tar -C "$repo" -czf "$out/overlay.tar.gz" "${files[@]}"
 overlay_sha=$(shasum -a 256 "$out/overlay.tar.gz" | awk '{print $1}')
 trap 'rc=$?; trap - EXIT; restore || rc=1; rmdir "$lock" || rc=1; exit "$rc"' EXIT

@@ -3,7 +3,7 @@ set -euo pipefail
 
 SOURCE_DIR=${1:-/home/frametune/openeuler-kernel-rtg}
 BASE_REV=5078a3a23a1e1825ec136485173ec98668cdd640
-PATCH_FILE="$(cd "$(dirname "$0")/.." && pwd)/kernel/rtg/patches/openEuler-frame-rtg.patch"
+PATCH_FILE="$(cd "$(dirname "$0")/../.." && pwd)/kernel/rtg/patches/openEuler-frame-rtg.patch"
 REMOTE=https://gitee.com/openeuler/kernel.git
 
 if [[ ! -d "$SOURCE_DIR/.git" ]]; then

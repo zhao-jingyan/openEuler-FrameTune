@@ -2,11 +2,7 @@
 
 STEADY_SCENE = "waveform-v1"
 BURST_SCENE = "waveform-burst-v1"
-HELPER_MODES = ("detached", "required")
-HELPER_SCENES = {
-    f"waveform-{shape}helper-{mode}-v1": (bool(shape), mode)
-    for shape in ("", "burst-") for mode in HELPER_MODES
-}
+HELPER_SCENES = {"waveform-burst-helper-detached-v1": (True, "detached")}
 UI_SCENES = {STEADY_SCENE, BURST_SCENE, *HELPER_SCENES}
 BURST_CYCLE = 60
 BURST_ACTIVE = 10

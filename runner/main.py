@@ -437,7 +437,7 @@ def main(argv=None):
                 (config["workload"]["scene_id"] != STEADY_SCENE and config["workload"]["profile"] != "heavy")):
             raise RunError("仅支持等待起点握手的连续波形、重负载突发波形或帧辅助变体", 2)
         if config["strategy"]["kind"] != "default":
-            raise RunError("runner 仅保留默认策略；控制由 demo 的 --rtg 内核路径执行", 2)
+            raise RunError("runner 仅保留默认策略；U2 由 demo 的 --rtg-profile u2 执行", 2)
         config["run_id"] = f'{config["run_id"][:64]}-{uuid.uuid4().hex[:12]}'
         cpus = set(config["execution"]["cpus"])
         if not cpus <= os.sched_getaffinity(0):

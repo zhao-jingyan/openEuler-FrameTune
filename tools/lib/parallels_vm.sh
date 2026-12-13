@@ -57,14 +57,13 @@ boot_setup() {
 }
 
 manifest_get() {
-  git -C "$repo" show phase-a-v2-baseline:configs/boot-setup-manifest.json |
-    python3 -c 'import json,sys; print(json.load(sys.stdin)["setups"][sys.argv[1]][sys.argv[2]])' "$@"
+  python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["setups"][sys.argv[2]][sys.argv[3]])' \
+    "$repo/configs/boot-setup-manifest.json" "$@"
 }
 
 lock_vm() {
-  [[ $(git -C "$repo" rev-parse phase-a-v2-baseline^{commit}) == f8ce41ffbb4e4b43f2099a7030e6f655ff38c2a0 ]]
   mkdir -p "$repo/results"
-  lock="$repo/results/.phase-a-v2-vm-lock"
+  lock="$repo/results/.u2-lp3-vm-lock"
   if ! mkdir "$lock"; then
     echo "已有实验占用 VM（$lock），核实之前不要重跑或回滚。" >&2
     return 1

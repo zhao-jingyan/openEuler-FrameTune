@@ -3,59 +3,6 @@
   "title": "FrameTune S0 契约 v1",
   "description": "JSON 文档与解码后的 CSV 记录定义；x-csv-files 规定文件、定义与列顺序。",
   "$defs": {
-    "experiment": {
-      "type": "object",
-      "properties": {
-        "protocol_version": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
-        },
-        "phase_id": {
-          "enum": [
-            "phase-a",
-            "phase-b",
-            "phase-c"
-          ]
-        },
-        "setup_id": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
-        },
-        "policy_id": {
-          "enum": [
-            "P0-inactive",
-            "P1-frame-controlled"
-          ]
-        },
-        "foreground_id": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
-        },
-        "background_id": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+-]{0,63}$"
-        },
-        "scene_id": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._+:-]{0,127}$"
-        }
-      },
-      "required": [
-        "protocol_version",
-        "phase_id",
-        "setup_id",
-        "policy_id",
-        "foreground_id",
-        "background_id",
-        "scene_id"
-      ],
-      "additionalProperties": false
-    },
     "thread": {
       "type": "object",
       "properties": {
@@ -142,9 +89,6 @@
             "synthetic",
             "measurement"
           ]
-        },
-        "experiment": {
-          "$ref": "#/$defs/experiment"
         },
         "workload": {
           "type": "object",
@@ -835,9 +779,6 @@
             "synthetic",
             "measurement"
           ]
-        },
-        "experiment": {
-          "$ref": "#/$defs/experiment"
         },
         "analysis_state": {
           "enum": [

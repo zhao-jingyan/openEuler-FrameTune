@@ -5,7 +5,7 @@
 ## 实验设计
 
 - 固定 `T6-helper-detached`，突发 UI 加 4 个持续后台 worker；test bench 的独立 `frame_helper` 不入组。`S3-frame-rtg`、4 vCPU、LIMIT off，从黄金快照启动。Qt Quick 在 Xvfb 下线程化 OpenGL 渲染，实际为 `llvmpipe (LLVM 17.0.6, 128 bits)`。
-- 两组共用同一二进制。U2 保持 GUI/Render 入组，不发逐帧提示；U2-LP3 只额外加入同进程的 `llvmpipe-1/2/3`，实际获得 FIFO 优先级 2。组上限为 5，按[前序诊断](u2-render-handoff.md)中的排队贡献预先固定三名，`llvmpipe-0` 和 XCB 均不入组。
+- 两组共用同一二进制。U2 保持 GUI/Render 入组，不发逐帧提示；U2-LP3 只额外加入同进程的 `llvmpipe-1/2/3`，实际获得 FIFO 优先级 2。组上限为 5，`llvmpipe-0` 和 XCB 均不入组。
 - 另做 1 对预检，不计入结果。正式做 10 对，交替 U2→LP3 和 LP3→U2。核验同进程 TID 与 starttime、采样前后的分组和调度状态、销毁后的退出、零逐帧提示及 K1 提交链。无调度轨迹、无交换调用插桩；场景、指标与原矩阵不变，结果另存。
 
 ## 结果

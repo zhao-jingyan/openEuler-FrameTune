@@ -8,7 +8,6 @@ import tempfile
 import unittest
 
 from analyze.main import analyze, app_metrics
-from analyze.phases import phases
 from analyze.revisions import audit
 from tools.validate_run import validate_run
 
@@ -51,14 +50,6 @@ class AnalyzeRun(unittest.TestCase):
                      if row["thread_key"] == "gui-1" and row["state"] == "runnable"]
         self.assertIn((1_035_000_000, 1_037_000_000, "0"), waits)
         self.assertIn((1_037_000_000, 1_039_000_000, "1"), waits)
-
-    def test_stage_breakdown_splits_preemption_and_keeps_unobserved_tail(self):
-        stages = phases(self.run)
-        self.assertEqual(stages[2][5:], (9_000_000, 5_000_000, 4_000_000, 0, 0))
-        self.patch_json("config", lambda d: d["measurement"].update(duration_ns=53_000_000))
-        self.assertEqual(phases(self.run)[3][-1], 0, "阶段收尾仍有时钟证据时可以归因")
-        self.patch_json("metadata", lambda d: d["clock"]["alignment"].update(valid_to_trace_ns=1_053_000_000))
-        self.assertEqual(phases(self.run)[3][-1], 500_000, "证据覆盖以外的收尾保持未知")
 
     def test_warmup_excluded_and_stage_can_end_after_window(self):
         self.patch_json("config", lambda d: d["measurement"].update(warmup_ns=16_666_667, duration_ns=43_333_333))

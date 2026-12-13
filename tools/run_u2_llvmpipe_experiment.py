@@ -9,9 +9,8 @@ import sys
 from analyze.main import analyze
 from analyze.revisions import audit
 from experiments.ui_bench import scene_config
-from tools.run_phase_a_setup import ROOT, 停止显示, 启动显示, 摘要, 运行
-from tools.run_ui_dependency_smoke import helper_values
-from tools.run_ui_rtg_matrix import planned_submit_metrics, validate_hints
+from tools.lib.runtime import ROOT, 停止显示, 启动显示, 摘要, 运行
+from tools.lib.ui_run import helper_values, planned_submit_metrics, validate_hints
 
 
 SCENE = "T6-helper-detached"
@@ -102,7 +101,7 @@ def main():
         display = 启动显示(output)
         for tool, extra in (("verify_boot_setup", ["--manifest", str(ROOT / "configs/boot-setup-manifest.json"),
                                                   "--setup-id", setup]), ("probe_environment", [])):
-            运行([sys.executable, "-m", f"tools.{tool}", *extra, "--output", str(output / f"{tool}.json")])
+            运行([sys.executable, "-m", f"tools.setup.{tool}", *extra, "--output", str(output / f"{tool}.json")])
         for i in range(1, pairs + 1):
             for arm in (("vanilla",) if vanilla else ARMS if (i + (args.block == 3)) % 2 else ARMS[::-1]):
                 label = f"{SCENE}-{arm}-{i:02}"

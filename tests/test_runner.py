@@ -78,12 +78,12 @@ class RunnerFailures(unittest.TestCase):
             "Path(folder, 'demo-args.json').write_text(json.dumps(sys.argv[1:]))\n"
             "print('坏消息', flush=True)\n"
         )
-        command = [*self.command, "--demo-arg=--rtg"]
+        command = [*self.command, "--demo-arg=--rtg-profile"]
         result = subprocess.run(command, cwd=ROOT, capture_output=True, text=True, timeout=8)
         self.assertEqual(result.returncode, 5, result.stderr)
         run, _ = self.check_status("failed")
         arguments = json.loads((run / "demo-args.json").read_text())
-        self.assertEqual(arguments[:1], ["--rtg"])
+        self.assertEqual(arguments[:1], ["--rtg-profile"])
         self.assertEqual(arguments[1], "--run-dir")
 
 
