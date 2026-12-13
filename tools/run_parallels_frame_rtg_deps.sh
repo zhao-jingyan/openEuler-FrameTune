@@ -17,7 +17,6 @@ lock_vm
 mkdir "$out"
 files=(demo/main.cpp src/frametune/CMakeLists.txt
        src/frametune/backend/linux_rtg.cpp src/frametune/include/frametune/linux_rtg.hpp
-       src/frametune/tools/rtg_probe.cpp
        tools/__init__.py tools/lib/__init__.py tools/lib/runtime.py
        tools/lib/ui_run.py
        tools/setup/__init__.py tools/setup/verify_boot_setup.py tools/setup/probe_environment.py

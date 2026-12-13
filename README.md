@@ -79,12 +79,4 @@ cmake --build build/root -j2
 
 ```text
 build/root/demo/frametune-demo
-build/root/src/frametune/frametune-rtg-probe
-```
-
-RTG 状态检查：
-
-```bash
-./build/root/src/frametune/frametune-rtg-probe status
-./build/root/src/frametune/frametune-rtg-probe smoke
 ```
