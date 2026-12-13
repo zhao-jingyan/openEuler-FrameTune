@@ -102,12 +102,15 @@ def main():
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--demo-bin", type=Path, required=True)
     parser.add_argument("--swap-probe", type=Path)
+    parser.add_argument("--diagnostic-waking", action="store_true")
     args = parser.parse_args()
     if 摘要(args.demo_bin) != DEMO_SHA:
         parser.error("demo 与冻结 U2 矩阵不一致")
     output = args.output.resolve()
     output.mkdir(parents=True)
     record = dict(scene=SCENE, profile="u2", demo_sha256=DEMO_SHA, status="running", runs=[])
+    if args.diagnostic_waking:
+        record["diagnostic_waking"] = True
     demo = args.demo_bin.resolve()
     if args.swap_probe:
         record["swap_probe_sha256"] = 摘要(args.swap_probe)
@@ -130,7 +133,7 @@ def main():
             config_file.write_text(json.dumps(config, indent=2) + "\n", encoding="utf-8")
             run = Path(运行([sys.executable, "-m", "runner", "--config", str(config_file), "--output-root", str(output / "runs"),
                            "--demo-bin", str(demo), "--demo-arg=--rtg-profile", "--demo-arg=u2",
-                           "--collector-sudo"]).splitlines()[-1])
+                           "--collector-sudo", *(["--diagnostic-waking"] if args.diagnostic_waking else [])]).splitlines()[-1])
             evidence = validate_hints(run, "u2")
             parsed = {}
             if errors := validate_run(run, parsed=parsed):

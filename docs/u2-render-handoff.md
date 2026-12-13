@@ -52,3 +52,26 @@ python -m tools.analyze_u2_swap_probe results/ui-u2-swap-repro/data
 ```
 
 本轮原始数据：`results/ui-u2-swap-initialized-20261213/data/`；逐帧结果：同批次的 `attribution.json`，SHA-256 `9c2dde7802a61b581d4ac570305085630229245fdcfa43e3a4a6dd7fc31ac41b`。首次尝试的来宾没有 `tar` 命令，未开始测量；复现脚本改用来宾 Python 解包。
+
+## 组提权候选：等待提交的线程依赖
+
+另跑五轮同一冻结 `T6-helper-detached / U2 / S3-frame-rtg`，仅在原始轨迹增加 `sched_waking`，正式调度 CSV 与矩阵不变。VM boot ID `2f982e00-06a7-4f4f-b23b-8866fb3fceb4`，五轮通过 K1、U2 核验和零丢失对时，最大不确定度 1.146 μs。150 个槽中 1 个跳过、1 个请求未提交；148 个提交全部唯一匹配 `glXSwapBuffers`，其中 129 个晚交。
+
+用同一 Render TID 和原生纳秒，将每段调用内阻塞结束的 `sched_wakeup` 与此前唯一的 `sched_waking` 配对。统计 Render 已阻塞、交换调用已开始到唤醒发起之间，发起线程处于运行、可运行排队或阻塞的时间。IRQ、配对歧义、状态或 TID 生命周期不完整不记入可挽回。129 个晚交帧的 860 个调用内阻塞段中，有 858 个找到发起线程且状态完整：
+
+| 唤醒发起线程名 | 阻塞段数 | 发起线程运行 | 发起线程可运行排队 | 发起线程阻塞 |
+| --- | ---: | ---: | ---: | ---: |
+| `llvmpipe-*` | 633 | 245.77 ms | **718.42 ms（58.03%）** | 273.72 ms |
+| `QXcbEventQueue` | 225 | 0.81 ms | 15.11 ms（11.99%） | 110.17 ms |
+| 未配对 | 2 | — | — | — |
+
+按帧加总 `llvmpipe` 唤醒发起线程在对应等待段内的排队时间，再与该帧超期量比较。以所有错过截止的槽为分母（含未提交、跳过），五轮覆盖数分别为 **9/28、0/30、10/26、17/26、13/21**，合计 49/131，4/5 轮达到四分之一的候选门槛。若把其他已验证发起线程也都计入，仅多覆盖 1 帧。第二轮无可覆盖帧；不能按跨轮汇总掩盖这个差异。这是理想地消除可见排队、且其他时序不变的估算，不是因果效应或预期收益。
+
+**设计决定：** 下一轮值得单开变体分支，`U2` 对照 `U2 + 已核实归属的 Mesa 软件渲染 worker`，先只改组成员，不叠加逐帧提示、不一起加入 XCB 线程，也不硬编码线程名作为产品调度接口。先核实进程归属、成员入组和退出，再用同一 test bench 的提交延迟与截止错过率做配对比较；交接排队只用于解释。该变体是 VM 内的因果检验，本批没有实现或运行它。可迁移的假设是覆盖帧提交所依赖、确实缺 CPU 的线程，不是给所有图形线程提权。
+
+```bash
+bash tools/run_parallels_u2_swap_probe.sh ui-u2-swap-waking-repro --diagnostic-waking
+python -m tools.analyze_u2_swap_probe results/ui-u2-swap-waking-repro/data
+```
+
+本轮数据：`results/ui-u2-swap-waking-20261213/`；`attribution.json` SHA-256 `cbccbb012e1ac77e59f69eb6fc70028403131f5199ee5f57dd4db1b66f8dffc5`。

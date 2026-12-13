@@ -10,7 +10,7 @@ import re
 
 from analyze.alignment import verify_parsed_alignment
 from analyze.revisions import audit_parsed
-from analyze.scheduler import scheduler_metrics
+from analyze.scheduler import scheduler_metrics, segments
 from collector.normalize import NATIVE, PRINTED, WAKE, records
 from collector.tracefs import NS_NAME, RAW_NAME
 from tools.analyze_phase_b_probe import split
@@ -44,7 +44,7 @@ def swap_calls(path):
     return calls
 
 
-def wake_contexts(run_dir, scheduler, render_tids):
+def wake_contexts(run_dir, scheduler, render_tids, waking=None):
     """按采集器的双视图规则核对上下文，再与已验证 CSV 的目标事件核对。"""
     actual = []
     by_end = defaultdict(list)
@@ -61,7 +61,7 @@ def wake_contexts(run_dir, scheduler, render_tids):
             if (pid != int(native_pid) or cpu != int(native_cpu) or
                     abs(int(sec) * 10**9 + int(usec) * 1000 - timestamp) >= 1000):
                 raise ValueError("原始轨迹上下文的 PID、CPU 或时间不一致")
-            if name != "sched_wakeup":
+            if name not in ("sched_wakeup", "sched_waking"):
                 continue
             target = WAKE.fullmatch(payload)
             if target is None or not re.fullmatch(r"type: [0-9]+", native_event):
@@ -69,11 +69,15 @@ def wake_contexts(run_dir, scheduler, render_tids):
             tid, target_cpu = map(int, target.groups())
             if tid not in render_tids:
                 continue
-            actual.append((tid, timestamp, cpu, target_cpu))
             # sched_wakeup 只保证任务已经被唤醒；IRQ 行首的线程可能只是被打断者。
             kind = ("unknown" if flags is None or len(flags) < 5 else
                     "irq" if flags[2] != "." else "idle" if pid == 0 else "task")
-            by_end[tid, timestamp].append(dict(kind=kind, comm=comm.strip(), tid=pid, cpu=cpu, flags=flags))
+            context = dict(kind=kind, comm=comm.strip(), tid=pid, cpu=cpu, flags=flags)
+            if name == "sched_wakeup":
+                actual.append((tid, timestamp, cpu, target_cpu))
+                by_end[tid, timestamp].append(context)
+            elif waking is not None:
+                waking[tid].append((timestamp, context))
     expected = [(row["tid"], row["timestamp_ns"], row["cpu"], row["target_cpu"])
                 for row in scheduler if row["event"] == "wakeup" and row["tid"] in render_tids]
     if markers or actual != expected:
@@ -81,7 +85,7 @@ def wake_contexts(run_dir, scheduler, render_tids):
     return by_end
 
 
-def attribute_swap(begin, end, tid, intervals, calls, wakes, alignment):
+def attribute_swap(begin, end, tid, intervals, calls, wakes, alignment, dependency=None):
     overlapping = [call for call in calls if call[0] < end and begin < call[1]]
     if any(call[2] != tid for call in overlapping):
         return {"match": "cross_tid"}
@@ -102,12 +106,59 @@ def attribute_swap(begin, end, tid, intervals, calls, wakes, alignment):
             continue
         sources = wakes.get((tid, stop - offset), ()) if a + margin < stop < b - margin else ()
         source = sources[0] if len(sources) == 1 else {"kind": "unknown"}
-        blocking.append(dict(overlap_ns=min(b, stop) - max(a, start),
-                             end_trace_ns=stop - offset, source=source))
+        episode = dict(overlap_ns=min(b, stop) - max(a, start), end_trace_ns=stop - offset, source=source)
+        if dependency is not None:
+            episode["dependency"] = dependency(tid, start, stop, a, b)
+        blocking.append(episode)
     return dict(match="matched", api=api, begin_ns=a, end_ns=b, timing=timing, blocking=blocking)
 
 
-def analyze_run(run_dir):
+def dependency_analysis(scheduler, waking, alignment, render_wakes):
+    by_tid = defaultdict(list)
+    for row in scheduler:
+        for tid in {row["tid"], row["other_tid"]} - {None}:
+            by_tid[tid].append(row)
+    offset, margin = alignment["offset_ns"], alignment["uncertainty_ns"]
+    trace_lower, trace_upper = alignment["valid_from_trace_ns"], alignment["valid_to_trace_ns"]
+    timelines = {}
+
+    def inspect(tid, start, stop, call_begin, call_end):
+        begin = max(start, call_begin + margin)
+        end = min(stop, call_end - margin)
+        candidates = [(ts + offset, source) for ts, source in waking.get(tid, ()) if start < ts + offset <= stop]
+        if len(candidates) != 1 or len(render_wakes.get((tid, stop - offset), ())) != 1:
+            return dict(state="unpaired")
+        initiated, source = candidates[0]
+        result = dict(state="no_task_context", source=source, waking_trace_ns=initiated - offset,
+                      activation_delay_ns=stop - initiated)
+        source_tid = source["tid"]
+        if source["kind"] != "task" or source_tid == tid:
+            return result
+        if not begin < initiated <= end:
+            result["state"] = "outside_certain_call_window"
+            return result
+        rows = by_tid[source_tid]
+        if any(row["event"] in {"exit", "wakeup_new"} and row["tid"] == source_tid and
+               begin <= row["timestamp_ns"] + offset <= initiated for row in rows):
+            result["state"] = "ambiguous_tid_lifetime"
+            return result
+        if source_tid not in timelines:
+            # 未登记的 Mesa/Qt 线程从全 CPU 原始调度事件重建；未观察到切入的前缀保留未知。
+            lower, upper = trace_lower + offset, trace_upper + offset
+            thread = dict(tid=source_tid, thread_key=str(source_tid), registered_ns=lower)
+            timelines[source_tid] = [(a, b, state) for _, a, b, state, _ in
+                                    segments(rows, thread, lower, upper, offset, trace_lower)]
+        timeline = timelines[source_tid]
+        running_at_wake = any(a <= initiated < b and state == "running" for a, b, state in timeline)
+        times = split(timeline, begin, initiated)
+        result.update(state="verified" if running_at_wake and not times["unknown"] else "incomplete_schedule",
+                      window_ns=initiated - begin, timing=times)
+        return result
+
+    return inspect
+
+
+def analyze_run(run_dir, diagnostic_waking=False):
     parsed = {}
     if errors := validate_run(run_dir, parsed=parsed):
         raise ValueError("；".join(errors[:10]))
@@ -132,7 +183,11 @@ def analyze_run(run_dir):
         intervals[key].append((start, stop, state))
     tids = {thread["thread_key"]: thread["tid"] for thread in meta["threads"] if "render" in thread["roles"]}
     calls = swap_calls(run_dir / "swap-api.csv")
-    wakes = wake_contexts(run_dir, scheduler, set(tids.values()))
+    waking = defaultdict(list) if diagnostic_waking else None
+    wakes = wake_contexts(run_dir, scheduler, set(tids.values()), waking)
+    if diagnostic_waking and not waking:
+        raise ValueError("诊断批次缺少 Render 的 sched_waking 原始证据")
+    dependency = dependency_analysis(scheduler, waking, alignment, wakes) if diagnostic_waking else None
     requests, submitted, render = {}, {}, {}
     skipped = 0
     for row in rows["app_events.csv"]:
@@ -166,7 +221,7 @@ def analyze_run(run_dir):
         if not lower <= begin <= end <= upper:
             match = {"match": "outside_sample"}
         else:
-            match = attribute_swap(begin, end, tids[key], intervals[key], calls, wakes, alignment)
+            match = attribute_swap(begin, end, tids[key], intervals[key], calls, wakes, alignment, dependency)
             if match["match"] == "matched":
                 call_key = (tids[key], match["begin_ns"], match["end_ns"])
                 if call_key in assigned:
@@ -178,6 +233,36 @@ def analyze_run(run_dir):
                            render_end_ns=begin, submit_ns=end, **match))
     return dict(run=run_dir.name, boot_id=meta["environment"]["boot_id"], rtg=rtg, k1=audit,
                 alignment=alignment, swap_csv_sha256=摘要(run_dir / "swap-api.csv"), counts=counts, frames=frames)
+
+
+def summarize_dependencies(runs):
+    sources = defaultdict(Counter)
+    rounds = []
+    for run in runs:
+        counts = run["counts"]
+        tally = Counter(missed_slots=sum(counts.get(k, 0) for k in ("late_submitted", "unsubmitted", "skipped")),
+                        llvmpipe_could_cover=0, all_observed_could_cover=0)
+        for frame in run["frames"]:
+            if frame["match"] != "matched" or frame["submit_ns"] <= frame["deadline_ns"]:
+                continue
+            queue = Counter()
+            for episode in frame["blocking"]:
+                dep = episode["dependency"]
+                comm = dep.get("source", {}).get("comm", "unknown")
+                source = "llvmpipe" if re.fullmatch(r"llvmpipe-[0-9]+", comm) else comm
+                stat = sources[source]
+                stat.update(episodes=1, render_blocked_ns=episode["overlap_ns"])
+                if dep["state"] == "verified":
+                    stat.update(verified_episodes=1, **dep["timing"])
+                    queue[source] += dep["timing"]["runnable"]
+            late = frame["submit_ns"] - frame["deadline_ns"]
+            # 只给同一阻塞窗口的已验证排队记分；理想消除不是收益预测。
+            tally["llvmpipe_could_cover"] += queue["llvmpipe"] >= late
+            tally["all_observed_could_cover"] += sum(queue.values()) >= late
+        tally["lifts_llvmpipe_gate"] = tally["missed_slots"] > 0 and 4 * tally["llvmpipe_could_cover"] >= tally["missed_slots"]
+        rounds.append(dict(run=run["run"], **tally))
+    return dict(rounds=rounds, sources=sources,
+                llvmpipe_rounds_over_gate=sum(row["lifts_llvmpipe_gate"] for row in rounds))
 
 
 def main():
@@ -193,9 +278,11 @@ def main():
     if len(set(paths)) != len(paths) or any(not path.is_relative_to(batch / "runs") for path in paths):
         cli.error("批次内存在重复或无效的运行路径")
     result = dict(probe_sha256=摘要(batch / "probe.json"), swap_probe_sha256=record["swap_probe_sha256"],
-                  runs=[analyze_run(path) for path in paths])
+                  runs=[analyze_run(path, record.get("diagnostic_waking") is True) for path in paths])
     if len({run["boot_id"] for run in result["runs"]}) != 1:
         cli.error("批次运行的启动身份不一致")
+    if record.get("diagnostic_waking") is True:
+        result["dependencies"] = summarize_dependencies(result["runs"])
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 

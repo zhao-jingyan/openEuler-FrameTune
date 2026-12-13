@@ -271,7 +271,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="frametune-collector", description="从私有 tracefs 实例采集调度事件")
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION} (contract {VERSION})")
     parser.add_argument("--run-dir", type=Path, required=True)
-    run_dir = parser.parse_args(argv).run_dir.resolve()
+    parser.add_argument("--diagnostic-waking", action="store_true")
+    args = parser.parse_args(argv)
+    run_dir = args.run_dir.resolve()
     config = None
     try:
         from tools.validate_run import SCHEMA_PATH, _read_json
@@ -293,4 +295,4 @@ def main(argv=None):
 
     with interrupt_wakeup() as (interrupted, wake_fd):
         return work(run_dir, config, schema, sys.stdin.fileno(), interrupted, wake_fd,
-                    lambda: TraceInstance(pick_root()))
+                    lambda: TraceInstance(pick_root(), capture_waking=args.diagnostic_waking))

@@ -3,7 +3,7 @@ import unittest
 from pathlib import Path
 
 from collector.tracefs import NS_NAME, RAW_NAME
-from tools.analyze_u2_swap_probe import attribute_swap, swap_calls, wake_contexts
+from tools.analyze_u2_swap_probe import attribute_swap, dependency_analysis, summarize_dependencies, swap_calls, wake_contexts
 
 
 class SwapAttributionTests(unittest.TestCase):
@@ -62,3 +62,31 @@ class SwapAttributionTests(unittest.TestCase):
             (root / NS_NAME).write_text("9 2 1000040123 type: 222\n")
             with self.assertRaises(ValueError):
                 wake_contexts(root, scheduler, {9})
+
+    def test_dependency_measures_waker_queue_not_render_or_activation_delay(self):
+        source = self.source
+        scheduler = [dict(timestamp_ns=80, event="switch", tid=22, other_tid=17, cpu=2, prev_state="blocked"),
+                     dict(timestamp_ns=100, event="switch", tid=17, other_tid=22, cpu=2, prev_state="runnable"),
+                     dict(timestamp_ns=120, event="switch", tid=22, other_tid=17, cpu=2, prev_state="blocked")]
+        clock = dict(self.clock, valid_from_trace_ns=70, valid_to_trace_ns=200)
+        wakes = {(9, 130): [source]}
+        inspect = dependency_analysis(scheduler, {9: [(125, source)]}, clock, wakes)
+        result = inspect(9, 110, 150, 105, 170)
+        self.assertEqual(result["state"], "verified")
+        self.assertEqual(result["activation_delay_ns"], 5)
+        self.assertEqual(result["timing"], dict(running=15, runnable=20, blocked=0, unknown=0))
+        inspect = dependency_analysis(scheduler, {9: [(124, source), (125, source)]}, clock, wakes)
+        self.assertEqual(inspect(9, 110, 150, 105, 170), dict(state="unpaired"))
+
+    def test_counterfactual_includes_unsubmitted_and_skipped_in_gate(self):
+        dep = dict(state="verified", source=self.source, timing=dict(runnable=20))
+        run = dict(run="test", counts=dict(late_submitted=2, skipped=1, unsubmitted=1), frames=[
+            dict(match="matched", submit_ns=100, deadline_ns=80,
+                 blocking=[dict(dependency=dep, overlap_ns=40)]),
+            dict(match="matched", submit_ns=100, deadline_ns=79,
+                 blocking=[dict(dependency=dep, overlap_ns=40), dict(dependency={"state": "unpaired"}, overlap_ns=99)]),
+        ])
+        summary = summarize_dependencies([run])
+        self.assertEqual(summary["rounds"][0]["missed_slots"], 4)
+        self.assertEqual(summary["rounds"][0]["llvmpipe_could_cover"], 1)
+        self.assertEqual(summary["llvmpipe_rounds_over_gate"], 1)

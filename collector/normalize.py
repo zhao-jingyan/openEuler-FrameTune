@@ -5,7 +5,7 @@ import re
 from collections import Counter, defaultdict
 from itertools import zip_longest
 
-from .tracefs import CSV_NAME, EVENTS, NS_NAME, RAW_NAME, atomic_output
+from .tracefs import CSV_NAME, DIAGNOSTIC_WAKING, EVENTS, NS_NAME, RAW_NAME, atomic_output
 
 MAX_INT = (1 << 63) - 1
 PRINTED = re.compile(r"^\s*.*-([0-9]+)\s+(?:\([^)]*\)\s+)?\[([0-9]+)\]\s+"
@@ -112,7 +112,12 @@ def export(run_dir, columns, base, event_ids, stats, issues, clock_markers=()):
                             by_token[text]["observations"].append({"trace_ns": timestamp, "cpu": cpu, "pid": int(pid)})
                         normalized = None
                     elif name in event_ids and raw == f"type: {event_ids[name]}":
-                        normalized = EVENTS[name]
+                        # 诊断事件保留在两份原始轨迹中，不改变正式调度 CSV 契约。
+                        if name == DIAGNOSTIC_WAKING:
+                            payload("wakeup", text)
+                            normalized = None
+                        else:
+                            normalized = EVENTS[name]
                     else:
                         raise TraceFormatError(f"第 {line} 行的事件类型无法核对：{name}")
                     seen[cpu] += 1

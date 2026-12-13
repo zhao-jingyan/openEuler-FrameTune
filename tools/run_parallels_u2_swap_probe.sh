@@ -4,8 +4,9 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 source "$repo/tools/parallels_phase_a_vm.sh"
 batch=${1-}
-if [[ $# != 1 || ! $batch =~ ^ui-u2-swap-[[:alnum:]-]+$ ]]; then
-  echo "用法：bash $0 ui-u2-swap-<批次标识>" >&2
+mode=${2-}
+if [[ $# -gt 2 || ! $batch =~ ^ui-u2-swap-[[:alnum:]-]+$ || ( -n $mode && $mode != --diagnostic-waking ) ]]; then
+  echo "用法：bash $0 ui-u2-swap-<批次标识> [--diagnostic-waking]" >&2
   exit 2
 fi
 out="$repo/results/$batch"
@@ -27,6 +28,13 @@ copy_to_guest "$out/phase_b_swap_probe.c" "$batch/"
 remote "cd '$batch' && printf '%s  %s\n' '$source_sha' source.tar.gz '$ui_demo_sha' frametune-demo | sha256sum -c &&
   $guest_python -m tarfile -e source.tar.gz . && cp run_u2_render_probe.py tools/ &&
   cc -Wall -Wextra -Werror -O2 -std=c11 -shared -fPIC phase_b_swap_probe.c -ldl -pthread -o swap-probe.so"
+if [[ -n $mode ]]; then
+  for file in runner/main.py collector/{main,normalize,tracefs}.py; do
+    mkdir -p "$out/$(dirname "$file")"
+    cp "$repo/$file" "$out/$file"
+    copy_to_guest "$out/$file" "$batch/$file"
+  done
+fi
 # C0 采集器只操作私有实例；顶层初始化在专用 VM 内完成并随回滚清除。
 remote 'sudo -n sh -eu -c '\''
   mountpoint -q /sys/kernel/tracing || mount -t tracefs tracefs /sys/kernel/tracing
@@ -39,6 +47,6 @@ remote 'sudo -n sh -eu -c '\''
 '\''' | tee "$out/tracefs-init.log"
 rc=0
 remote "cd '$batch' && env -u LD_PRELOAD -u QSG_NO_VSYNC -u FRAMETUNE_SWAP_TRACE $guest_python -m tools.run_u2_render_probe \
-  --output \"\$PWD/data\" --demo-bin \"\$PWD/frametune-demo\" --swap-probe \"\$PWD/swap-probe.so\"" || rc=$?
+  --output \"\$PWD/data\" --demo-bin \"\$PWD/frametune-demo\" --swap-probe \"\$PWD/swap-probe.so\" $mode" || rc=$?
 copy_from_guest "$batch/data" "$out/data"
 exit "$rc"

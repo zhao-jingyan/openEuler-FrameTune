@@ -20,6 +20,7 @@ EVENTS = {
     "sched_process_exit": "exit",
 }
 COUNTERS = ("entries", "overrun", "commit overrun", "dropped events", "read events")
+DIAGNOSTIC_WAKING = "sched_waking"
 RAW_NAME = "sched_trace.txt"
 NS_NAME = "sched_trace.ns.txt"
 CSV_NAME = "sched_events.csv"
@@ -62,7 +63,7 @@ def online_cpus(path):
 
 
 class TraceInstance:
-    def __init__(self, root, online=ONLINE):
+    def __init__(self, root, online=ONLINE, *, capture_waking=False):
         self.root = root
         self.online = online
         self.path = None
@@ -72,6 +73,7 @@ class TraceInstance:
         self.event_ids = {}
         self.buffer_size_kib = None
         self.issues = []
+        self.capture_waking = capture_waking
 
     def create(self):
         path = self.root / "instances" / f"frametune-{os.getpid()}-{uuid.uuid4().hex[:12]}"
@@ -129,7 +131,7 @@ class TraceInstance:
         if not set(execution_cpus) <= self.online_at_setup:
             raise OSError("配置的实验 CPU 不全在线")
         self.check_coverage()
-        for name in EVENTS:
+        for name in (*EVENTS, DIAGNOSTIC_WAKING) if self.capture_waking else EVENTS:
             base = f"events/sched/{name}"
             event_id = int(self.read(f"{base}/id"))
             if event_id <= 0 or event_id in self.event_ids.values():

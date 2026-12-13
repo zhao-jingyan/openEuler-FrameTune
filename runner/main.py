@@ -421,6 +421,7 @@ def main(argv=None):
                         help="向 demo 追加参数，可重复；runner 仍会追加 --run-dir")
     parser.add_argument("--background-bin", type=Path, help="覆盖内置后台负载入口")
     parser.add_argument("--collector-sudo", action="store_true", help="仅通过 sudo -n 启动调度采集器")
+    parser.add_argument("--diagnostic-waking", action="store_true", help="只在原始轨迹增加 sched_waking")
     args = parser.parse_args(argv)
     if sys.platform != "linux":
         print("runner 只支持 Linux 目标机", file=sys.stderr)
@@ -448,6 +449,10 @@ def main(argv=None):
                 raise RunError(f"找不到可执行后台负载：{args.background_bin}", 3)
             args.background_command = [args.background_bin.resolve()]
         args.collector_command = [sys.executable, ROOT / "bin/frametune-collector"]
+        if args.diagnostic_waking:
+            if not config["capture"]["scheduler"]:
+                raise RunError("唤醒诊断要求启用调度采集", 2)
+            args.collector_command.append("--diagnostic-waking")
         if args.collector_sudo and config["capture"]["scheduler"]:
             sudo = shutil.which("sudo")
             if sudo is None:
