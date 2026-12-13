@@ -3,7 +3,6 @@
 import argparse
 import csv
 import json
-import statistics
 import sys
 from pathlib import Path
 
