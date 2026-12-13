@@ -1,8 +1,7 @@
-"""按 S0 契约生成统计与可选逐线程调度时间线。"""
+"""按数据契约生成帧、背景负载和完整性统计。"""
 
 import argparse
 from collections import defaultdict
-import csv
 import json
 import os
 from pathlib import Path
@@ -11,8 +10,6 @@ import tempfile
 
 from tools.validate_run import SCHEMA_PATH, _check_schema, _read_json, validate_run
 from tools.ui_schedule import planned_count
-
-from .scheduler import scheduler_metrics
 
 VERSION = "1.0.0"
 
@@ -187,12 +184,10 @@ def calculate(data):
     summary = {key: config[key] for key in ("schema_version", "run_id", "data_origin")}
     if "experiment" in config:
         summary["experiment"] = config["experiment"]
-    summary.update(analysis_state="failed", metrics=None, thread_metrics=[], eligibility={
-        "performance_comparison": False, "request_latency": False, "scheduler_attribution": False,
-        "reasons": ["run_not_completed"],
-    })
+    summary.update(analysis_state="failed", metrics=None, eligibility={
+        "performance_comparison": False, "request_latency": False, "reasons": ["run_not_completed"]})
     if status["state"] != "completed":
-        return summary, []
+        return summary
     meta = documents["metadata"]
     measurement = config["measurement"]
     lower = measurement["start_at_ns"] + measurement["warmup_ns"]
@@ -204,7 +199,6 @@ def calculate(data):
     tasks, rate, bg_issue = background_metrics(rows["background.csv"], lower, upper,
                                                config["competition"]["workers"], loss["background"])
     metrics.update(background_tasks=tasks, background_tasks_per_s=rate)
-    threads, timeline, sched_issue = scheduler_metrics(rows["sched_events.csv"], meta, lower, upper, config, loss)
     restrictions = []
     if config["data_origin"] == "synthetic":
         restrictions.append("synthetic_fixture")
@@ -220,15 +214,12 @@ def calculate(data):
         restrictions.append("incomplete_stage_pairs")
     if not metrics["stage_count"]:
         restrictions.append("no_stage_samples")
-    if config["capture"]["scheduler"] and sched_issue:
-        restrictions.append(sched_issue)
-    summary.update(analysis_state="completed", metrics=metrics, thread_metrics=threads, eligibility={
+    summary.update(analysis_state="completed", metrics=metrics, eligibility={
         "performance_comparison": not restrictions,
         "request_latency": clean and verified,
-        "scheduler_attribution": any(t["precise"] for t in threads),
-        "reasons": list(dict.fromkeys(restrictions + reasons + ([sched_issue] if sched_issue else []))),
+        "reasons": list(dict.fromkeys(restrictions + reasons)),
     })
-    return summary, timeline
+    return summary
 
 
 def write_summary(path, summary):
@@ -242,28 +233,21 @@ def write_summary(path, summary):
             Path(handle.name).unlink(missing_ok=True)
 
 
-def analyze(run_dir, timeline_path=None):
+def analyze(run_dir):
     parsed = {}
     errors = validate_run(run_dir, parsed=parsed, include_summary=False)
     if errors:
         raise ValueError("运行目录不符合契约：\n" + "\n".join(errors[:25]))
-    return analyze_parsed(run_dir, parsed, timeline_path)
+    return analyze_parsed(run_dir, parsed)
 
 
-def analyze_parsed(run_dir, parsed, timeline_path=None):
+def analyze_parsed(run_dir, parsed):
     """分析并写入已通过契约校验的同一份解析数据。"""
-    summary, timeline = calculate(parsed)
+    summary = calculate(parsed)
     errors = []
     _check_schema(summary, "summary", _read_json(SCHEMA_PATH), "summary.json", errors)
     if errors:
         raise ValueError("\n".join(errors))
-    if timeline_path is not None:
-        if not timeline:
-            raise ValueError("没有可导出的时间线：需要有调度事件且具备时钟和数据完整性证据")
-        with timeline_path.open("x", newline="", encoding="utf-8") as stream:
-            writer = csv.writer(stream, lineterminator="\n")
-            writer.writerow(("thread_key", "start_ns", "end_ns", "state", "cpu"))
-            writer.writerows(timeline)
     write_summary(run_dir, summary)
     return summary
 
@@ -272,10 +256,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="frametune-analyze", description=__doc__)
     parser.add_argument("--version", action="version", version=f"%(prog)s {VERSION} (contract {VERSION})")
     parser.add_argument("--run-dir", type=Path, required=True)
-    parser.add_argument("--timeline", type=Path, help="另存调度时间线 CSV；拒绝覆盖已有文件")
     args = parser.parse_args(argv)
     try:
-        summary = analyze(args.run_dir, args.timeline)
+        summary = analyze(args.run_dir)
     except (OSError, ValueError) as error:
         print(error, file=sys.stderr)
         return 5

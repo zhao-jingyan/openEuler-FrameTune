@@ -7,12 +7,10 @@
   "ended_ns": 1070000000,
   "exit_codes": {
     "demo": 0,
-    "collector": 0,
     "background": 0
   },
   "lost_events": {
     "app": 0,
-    "scheduler": 0,
     "background": 0
   },
   "issues": []

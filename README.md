@@ -40,7 +40,7 @@
 | 路径 | 职责 |
 | --- | --- |
 | `demo/` | 生成 T6 UI 负载并执行三套实验组 |
-| `runner/`、`collector/`、`analyze/` | 运行、采集和计算冻结指标 |
+| `runner/`、`analyze/` | 运行和计算冻结指标 |
 | `src/frametune/` | RTG ioctl 用户态接口 |
 | `kernel/rtg/` | 两种内核档位的补丁与配置 |
 | `tools/` | 三组实验入口、离线分析和环境准备 |

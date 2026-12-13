@@ -33,9 +33,6 @@
       1
     ]
   },
-  "capture": {
-    "scheduler": true
-  },
   "frozen": {
     "workload": false,
     "targets": false,

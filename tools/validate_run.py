@@ -10,10 +10,10 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
-if __name__ == "__main__":
-    from ui_schedule import HELPER_SCENES, active_slot, planned_count
-else:
+try:
     from tools.ui_schedule import HELPER_SCENES, active_slot, planned_count
+except ModuleNotFoundError:
+    from ui_schedule import HELPER_SCENES, active_slot, planned_count
 
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas/contract-v1.schema.json"
@@ -210,8 +210,7 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
     for name, rows in records.items():
         previous_seq = 0
         missing_sequences = 0
-        stream = {"app_events.csv": "app", "sched_events.csv": "scheduler",
-                  "background.csv": "background"}[name]
+        stream = {"app_events.csv": "app", "background.csv": "background"}[name]
         for row in rows:
             check(row["run_id"] == run_id, f"{name}：run_id 不一致")
             check(row["seq"] > previous_seq, f"{name}：seq 必须严格递增")
@@ -238,8 +237,6 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
     if complete:
         check(status["reason"] is None, "completed 的 reason 应为空")
         required_modules = ["demo"]
-        if config["capture"]["scheduler"]:
-            required_modules.append("collector")
         if config["competition"]["workers"]:
             required_modules.append("background")
         for module in status["exit_codes"]:
@@ -252,7 +249,6 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
     meta = documents.get("metadata")
     summary = documents.get("summary")
     app = records["app_events.csv"]
-    sched = records["sched_events.csv"]
     background = records["background.csv"]
     app_clean = status["lost_events"]["app"] == 0
     threads = {}
@@ -276,35 +272,8 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
             threads[key] = thread
         if complete:
             check(bool(threads), "完整运行缺少目标线程身份")
-        alignment = meta["clock"]["alignment"]
-        if alignment["state"] == "verified":
-            for field in ("offset_ns", "uncertainty_ns", "valid_from_trace_ns", "valid_to_trace_ns", "evidence"):
-                check(alignment[field] is not None, f"已验证时钟缺少 {field}")
-            lower, upper = alignment["valid_from_trace_ns"], alignment["valid_to_trace_ns"]
-            if lower is not None and upper is not None:
-                check(lower <= upper, "时钟验证区间倒置")
-                measure = config["measurement"]
-                start, offset, uncertainty = (measure["start_at_ns"], alignment["offset_ns"],
-                                               alignment["uncertainty_ns"])
-                if complete and config["capture"]["scheduler"] and None not in (start, offset, uncertainty):
-                    sample_start = start + measure["warmup_ns"]
-                    sample_end = sample_start + measure["duration_ns"]
-                    check(lower + offset + uncertainty <= sample_start and sample_end <= upper + offset - uncertainty,
-                          "时钟验证区间考虑不确定度后未完全覆盖采样窗口")
-            check(meta["clock"]["trace_clock"] is not None, "已验证时钟缺少 trace_clock")
         if meta["revision_submission"]["state"] == "verified":
             check(meta["revision_submission"]["evidence"] is not None, "修订关联验证缺少 evidence")
-        trace = meta["scheduler_trace"]
-        if config["capture"]["scheduler"] and complete:
-            check(trace["path"] is not None and trace["format"] is not None, "启用调度采集但缺少原始轨迹元数据")
-            if trace["path"]:
-                target = path / trace["path"]
-                check(not Path(trace["path"]).is_absolute() and target.resolve().is_relative_to(path.resolve()),
-                      "原始轨迹路径必须在运行目录内")
-                if target.resolve().is_relative_to(path.resolve()):
-                    check(target.is_file(), "原始调度轨迹不存在")
-    if not config["capture"]["scheduler"]:
-        check(not sched, "禁用调度采集时 sched_events.csv 应只有表头")
 
     def check_thread(key, timestamp, source):
         if not meta:
@@ -410,8 +379,8 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
         check(summary["data_origin"] == config["data_origin"], "summary.data_origin 与配置不一致")
         analyzed = summary["analysis_state"] == "completed"
         if not analyzed:
-            check(summary["metrics"] is None and not summary["thread_metrics"], "未完成分析时不应输出指标")
-            check(not any(flags[name] for name in ("performance_comparison", "request_latency", "scheduler_attribution")),
+            check(summary["metrics"] is None, "未完成分析时不应输出指标")
+            check(not any(flags[name] for name in ("performance_comparison", "request_latency")),
                   "未完成分析却声明指标资格")
         else:
             check(summary["metrics"] is not None, "完成分析缺少 metrics")
@@ -425,22 +394,12 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
             check(all(value in (0, None) for value in status["exit_codes"].values()) and not status["issues"],
                   "组件退出失败或存在 issues，不能用于性能比较")
         request_valid = bool(meta and app_clean and meta["revision_submission"]["state"] == "verified")
-        clock_valid = bool(meta and config["capture"]["scheduler"] and
-                           meta["clock"]["alignment"]["state"] == "verified" and app_clean and
-                           status["lost_events"]["scheduler"] == 0 and sched)
         if flags["request_latency"]:
             check(request_valid, "修订关联未验证或事件丢失，不能启用请求时延")
-        if flags["scheduler_attribution"]:
-            check(clock_valid, "时钟未验证、未采集或丢事件，不能精确归因调度")
         metrics = summary["metrics"]
         if metrics and not flags["request_latency"]:
             check(all(metrics[name] is None for name in ("request_to_submit_p95_ns", "request_to_submit_p99_ns")),
                   "请求时延不可用时对应指标必须为 null")
-        for metric in summary["thread_metrics"]:
-            check(metric["thread_key"] in threads, "线程指标引用未知身份")
-            check(metric["coverage_start_ns"] <= metric["coverage_end_ns"], "线程指标覆盖区间倒置")
-            if metric["precise"]:
-                check(flags["scheduler_attribution"] and clock_valid, "不具备调度归因资格却输出精确线程指标")
     if parsed is not None and not errors:
         parsed.update(documents=documents, records=records, lifecycle=lifecycle)
     return errors

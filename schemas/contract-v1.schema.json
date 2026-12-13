@@ -247,18 +247,6 @@
           ],
           "additionalProperties": false
         },
-        "capture": {
-          "type": "object",
-          "properties": {
-            "scheduler": {
-              "type": "boolean"
-            }
-          },
-          "required": [
-            "scheduler"
-          ],
-          "additionalProperties": false
-        },
         "frozen": {
           "type": "object",
           "properties": {
@@ -289,7 +277,6 @@
         "strategy",
         "competition",
         "execution",
-        "capture",
         "frozen"
       ],
       "additionalProperties": false
@@ -412,110 +399,6 @@
           ],
           "additionalProperties": false
         },
-        "clock": {
-          "type": "object",
-          "properties": {
-            "app_clock": {
-              "const": "CLOCK_MONOTONIC"
-            },
-            "trace_clock": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "minLength": 1
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "alignment": {
-              "type": "object",
-              "properties": {
-                "state": {
-                  "enum": [
-                    "unverified",
-                    "verified",
-                    "unavailable"
-                  ]
-                },
-                "offset_ns": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "maximum": 9223372036854775807
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "uncertainty_ns": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9223372036854775807
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "valid_from_trace_ns": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9223372036854775807
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "valid_to_trace_ns": {
-                  "anyOf": [
-                    {
-                      "type": "integer",
-                      "minimum": 0,
-                      "maximum": 9223372036854775807
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                },
-                "evidence": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "minLength": 1
-                    },
-                    {
-                      "type": "null"
-                    }
-                  ]
-                }
-              },
-              "required": [
-                "state",
-                "offset_ns",
-                "uncertainty_ns",
-                "valid_from_trace_ns",
-                "valid_to_trace_ns",
-                "evidence"
-              ],
-              "additionalProperties": false
-            }
-          },
-          "required": [
-            "app_clock",
-            "trace_clock",
-            "alignment"
-          ],
-          "additionalProperties": false
-        },
         "revision_submission": {
           "type": "object",
           "properties": {
@@ -544,38 +427,6 @@
           ],
           "additionalProperties": false
         },
-        "scheduler_trace": {
-          "type": "object",
-          "properties": {
-            "path": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "minLength": 1
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "format": {
-              "anyOf": [
-                {
-                  "type": "string",
-                  "minLength": 1
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            }
-          },
-          "required": [
-            "path",
-            "format"
-          ],
-          "additionalProperties": false
-        },
         "threads": {
           "type": "array",
           "items": {
@@ -588,9 +439,7 @@
         "run_id",
         "provenance",
         "environment",
-        "clock",
         "revision_submission",
-        "scheduler_trace",
         "threads"
       ],
       "additionalProperties": false
@@ -664,17 +513,6 @@
                 }
               ]
             },
-            "collector": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "maximum": 9223372036854775807
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
             "background": {
               "anyOf": [
                 {
@@ -689,7 +527,6 @@
           },
           "required": [
             "demo",
-            "collector",
             "background"
           ],
           "additionalProperties": false
@@ -698,18 +535,6 @@
           "type": "object",
           "properties": {
             "app": {
-              "anyOf": [
-                {
-                  "type": "integer",
-                  "minimum": 0,
-                  "maximum": 9223372036854775807
-                },
-                {
-                  "type": "null"
-                }
-              ]
-            },
-            "scheduler": {
               "anyOf": [
                 {
                   "type": "integer",
@@ -736,7 +561,6 @@
           },
           "required": [
             "app",
-            "scheduler",
             "background"
           ],
           "additionalProperties": false
@@ -796,9 +620,6 @@
             "request_latency": {
               "type": "boolean"
             },
-            "scheduler_attribution": {
-              "type": "boolean"
-            },
             "reasons": {
               "type": "array",
               "items": {
@@ -811,7 +632,6 @@
           "required": [
             "performance_comparison",
             "request_latency",
-            "scheduler_attribution",
             "reasons"
           ],
           "additionalProperties": false
@@ -1287,78 +1107,6 @@
               "type": "null"
             }
           ]
-        },
-        "thread_metrics": {
-          "type": "array",
-          "items": {
-            "type": "object",
-            "properties": {
-              "thread_key": {
-                "type": "string",
-                "minLength": 1,
-                "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$"
-              },
-              "coverage_start_ns": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9223372036854775807
-              },
-              "coverage_end_ns": {
-                "type": "integer",
-                "minimum": 0,
-                "maximum": 9223372036854775807
-              },
-              "running_ns": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9223372036854775807
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "runnable_wait_ns": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9223372036854775807
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "blocked_or_unknown_ns": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": 0,
-                    "maximum": 9223372036854775807
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "precise": {
-                "type": "boolean"
-              }
-            },
-            "required": [
-              "thread_key",
-              "coverage_start_ns",
-              "coverage_end_ns",
-              "running_ns",
-              "runnable_wait_ns",
-              "blocked_or_unknown_ns",
-              "precise"
-            ],
-            "additionalProperties": false
-          }
         }
       },
       "required": [
@@ -1367,8 +1115,7 @@
         "data_origin",
         "analysis_state",
         "eligibility",
-        "metrics",
-        "thread_metrics"
+        "metrics"
       ],
       "additionalProperties": false
     },
@@ -2204,264 +1951,6 @@
         }
       ]
     },
-    "sched_event": {
-      "type": "object",
-      "properties": {
-        "schema_version": {
-          "const": "1.0.0"
-        },
-        "run_id": {
-          "type": "string",
-          "minLength": 1,
-          "pattern": "^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$"
-        },
-        "seq": {
-          "type": "integer",
-          "minimum": 1,
-          "maximum": 9223372036854775807
-        },
-        "timestamp_ns": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9223372036854775807
-        },
-        "cpu": {
-          "type": "integer",
-          "minimum": 0,
-          "maximum": 9223372036854775807
-        },
-        "event": {
-          "enum": [
-            "wakeup",
-            "wakeup_new",
-            "switch",
-            "migrate",
-            "exit",
-            "loss"
-          ]
-        },
-        "tid": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9223372036854775807
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "other_tid": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9223372036854775807
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "prev_state": {
-          "anyOf": [
-            {
-              "enum": [
-                "runnable",
-                "blocked",
-                "exited",
-                "unknown"
-              ]
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "target_cpu": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 0,
-              "maximum": 9223372036854775807
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "dropped_count": {
-          "anyOf": [
-            {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 9223372036854775807
-            },
-            {
-              "type": "null"
-            }
-          ]
-        }
-      },
-      "required": [
-        "schema_version",
-        "run_id",
-        "seq",
-        "timestamp_ns",
-        "cpu",
-        "event",
-        "tid",
-        "other_tid",
-        "prev_state",
-        "target_cpu",
-        "dropped_count"
-      ],
-      "additionalProperties": false,
-      "allOf": [
-        {
-          "if": {
-            "properties": {
-              "event": {
-                "const": "switch"
-              }
-            },
-            "required": [
-              "event"
-            ]
-          },
-          "then": {
-            "properties": {
-              "tid": {
-                "not": {
-                  "type": "null"
-                }
-              },
-              "other_tid": {
-                "not": {
-                  "type": "null"
-                }
-              },
-              "prev_state": {
-                "not": {
-                  "type": "null"
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "event": {
-                "const": "wakeup"
-              }
-            },
-            "required": [
-              "event"
-            ]
-          },
-          "then": {
-            "properties": {
-              "tid": {
-                "not": {
-                  "type": "null"
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "event": {
-                "const": "wakeup_new"
-              }
-            },
-            "required": [
-              "event"
-            ]
-          },
-          "then": {
-            "properties": {
-              "tid": {
-                "not": {
-                  "type": "null"
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "event": {
-                "const": "exit"
-              }
-            },
-            "required": [
-              "event"
-            ]
-          },
-          "then": {
-            "properties": {
-              "tid": {
-                "not": {
-                  "type": "null"
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "event": {
-                "const": "migrate"
-              }
-            },
-            "required": [
-              "event"
-            ]
-          },
-          "then": {
-            "properties": {
-              "tid": {
-                "not": {
-                  "type": "null"
-                }
-              },
-              "target_cpu": {
-                "not": {
-                  "type": "null"
-                }
-              }
-            }
-          }
-        },
-        {
-          "if": {
-            "properties": {
-              "event": {
-                "const": "loss"
-              }
-            },
-            "required": [
-              "event"
-            ]
-          },
-          "then": {
-            "properties": {
-              "dropped_count": {
-                "not": {
-                  "type": "null"
-                }
-              }
-            }
-          }
-        }
-      ]
-    },
     "background_sample": {
       "type": "object",
       "properties": {
@@ -2542,7 +2031,6 @@
         "module": {
           "enum": [
             "demo",
-            "collector",
             "background",
             "runner",
             "analyze"
@@ -2669,22 +2157,6 @@
         "frame_id",
         "stage_id",
         "planned_ns",
-        "dropped_count"
-      ]
-    },
-    "sched_events.csv": {
-      "definition": "sched_event",
-      "columns": [
-        "schema_version",
-        "run_id",
-        "seq",
-        "timestamp_ns",
-        "cpu",
-        "event",
-        "tid",
-        "other_tid",
-        "prev_state",
-        "target_cpu",
         "dropped_count"
       ]
     },

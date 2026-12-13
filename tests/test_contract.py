@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "fixtures/s0/valid-run"
 SCHEMA = json.loads((ROOT / "schemas/contract-v1.schema.json").read_text(encoding="utf-8"))
 VALIDATOR_PATH = ROOT / "tools/validate_run.py"
-FLAGS = ("performance_comparison", "request_latency", "scheduler_attribution")
+FLAGS = ("performance_comparison", "request_latency")
 
 # 按路径加载公开入口，不依赖 tools 是包，也不调用校验器的内部辅助函数。
 # 禁止加载入口时在 tests 以外生成字节码缓存。
@@ -125,18 +125,6 @@ class ContractTests(unittest.TestCase):
         summary = self.complete_analysis(performance_comparison=True)
         summary["data_origin"] = "measurement"
         self.write_json("summary.json", summary)
-
-    def thread_metric(self, precise=True):
-        thread = self.read_json("metadata.json")["threads"][0]
-        return {
-            "thread_key": thread["thread_key"],
-            "coverage_start_ns": thread["registered_ns"],
-            "coverage_end_ns": thread["exited_ns"],
-            "running_ns": None,
-            "runnable_wait_ns": None,
-            "blocked_or_unknown_ns": None,
-            "precise": precise,
-        }
 
     def mismatch_submission(self):
         rows = self.read_rows("app_events.csv")
@@ -275,20 +263,11 @@ class ContractTests(unittest.TestCase):
         self.write_lifecycle(events)
         self.assert_rejected()
 
-    def test_unknown_thread_key_in_app_and_summary(self):
-        for name in ("app_events.csv", "summary.json"):
-            with self.subTest(file=name):
-                self.reset_run()
-                if name == "summary.json":
-                    summary = self.complete_analysis()
-                    summary["thread_metrics"] = [self.thread_metric(precise=False)]
-                    summary["thread_metrics"][0]["thread_key"] = "unknown-thread"
-                    self.write_json(name, summary)
-                else:
-                    rows = self.read_rows(name)
-                    rows[0]["thread_key"] = "unknown-thread"
-                    self.write_rows(name, rows)
-                self.assert_rejected()
+    def test_unknown_thread_key_in_app_is_rejected(self):
+        rows = self.read_rows("app_events.csv")
+        rows[0]["thread_key"] = "unknown-thread"
+        self.write_rows("app_events.csv", rows)
+        self.assert_rejected()
 
     def test_reused_tid_with_distinct_identity_and_disjoint_lifetime_is_valid(self):
         for gap in (0, 1):
@@ -502,48 +481,13 @@ class ContractTests(unittest.TestCase):
                 self.write_json("summary.json", summary)
                 self.assert_rejected()
 
-    def test_verified_scheduler_allows_precise_thread_metrics(self):
-        summary = self.complete_analysis(scheduler_attribution=True)
-        summary["thread_metrics"] = [self.thread_metric()]
-        self.write_json("summary.json", summary)
-        self.assert_valid()
-
-    def test_unverified_clock_cannot_enable_precise_attribution(self):
-        for state in ("unverified", "unavailable"):
-            with self.subTest(state=state):
-                self.reset_run()
-                metadata = self.read_json("metadata.json")
-                alignment = metadata["clock"]["alignment"]
-                alignment.update(dict.fromkeys(alignment))
-                alignment["state"] = state
-                self.write_json("metadata.json", metadata)
-                self.complete_analysis()
-                self.assert_valid()
-                self.set_flags(scheduler_attribution=True)
-                self.assert_rejected()
-                self.set_flags(scheduler_attribution=False)
-                summary = self.read_json("summary.json")
-                summary["thread_metrics"] = [self.thread_metric()]
-                self.write_json("summary.json", summary)
-                self.assert_rejected()
-
-    def test_precise_thread_metrics_require_scheduler_flag(self):
-        summary = self.complete_analysis()
-        summary["thread_metrics"] = [self.thread_metric()]
+    def test_not_run_requires_null_metrics(self):
+        completed = self.complete_analysis()
+        summary = self.read_json("summary.json")
+        summary["analysis_state"] = "not_run"
+        summary["metrics"] = completed["metrics"]
         self.write_json("summary.json", summary)
         self.assert_rejected()
-
-    def test_not_run_requires_null_metrics_and_empty_thread_metrics(self):
-        for field in ("metrics", "thread_metrics"):
-            with self.subTest(field=field):
-                self.reset_run()
-                completed = self.complete_analysis()
-                summary = self.read_json("summary.json")
-                summary["analysis_state"] = "not_run"
-                summary["metrics"] = None
-                summary[field] = completed["metrics"] if field == "metrics" else [self.thread_metric(False)]
-                self.write_json("summary.json", summary)
-                self.assert_rejected()
 
     def test_not_run_cannot_enable_any_eligibility_flag(self):
         for flag in FLAGS:
@@ -613,7 +557,7 @@ class ContractTests(unittest.TestCase):
                 self.assert_rejected()
 
     def test_performance_comparison_requires_zero_loss_in_every_stream(self):
-        for stream in ("app", "scheduler", "background"):
+        for stream in ("app", "background"):
             for loss in (1, None):
                 with self.subTest(stream=stream, loss=loss):
                     self.reset_run()
@@ -627,7 +571,7 @@ class ContractTests(unittest.TestCase):
                     self.assert_rejected()
 
     def test_component_failure_or_issues_prevent_performance_comparison(self):
-        for failure in ("demo", "collector", "background", "issues"):
+        for failure in ("demo", "background", "issues"):
             with self.subTest(failure=failure):
                 self.reset_run()
                 self.performance_run()
@@ -651,33 +595,8 @@ class ContractTests(unittest.TestCase):
                 self.set_flags(request_latency=True)
                 self.assert_rejected()
 
-    def test_app_or_scheduler_loss_prevents_precise_attribution(self):
-        for stream in ("app", "scheduler"):
-            for loss in (1, None):
-                with self.subTest(stream=stream, loss=loss):
-                    self.reset_run()
-                    status = self.read_json("status.json")
-                    status["lost_events"][stream] = loss
-                    self.write_json("status.json", status)
-                    self.complete_analysis()
-                    self.assert_valid()
-                    self.set_flags(scheduler_attribution=True)
-                    self.assert_rejected()
-                    self.set_flags(scheduler_attribution=False)
-                    summary = self.read_json("summary.json")
-                    summary["thread_metrics"] = [self.thread_metric()]
-                    self.write_json("summary.json", summary)
-                    self.assert_rejected()
-
-    def test_scheduler_loss_does_not_disable_verified_request_latency(self):
-        status = self.read_json("status.json")
-        status["lost_events"]["scheduler"] = 1
-        self.write_json("status.json", status)
-        self.complete_analysis(request_latency=True)
-        self.assert_valid()
-
     def test_sequence_gap_requires_recorded_loss(self):
-        for name, stream in (("app_events.csv", "app"), ("sched_events.csv", "scheduler")):
+        for name, stream in (("app_events.csv", "app"),):
             with self.subTest(file=name):
                 self.reset_run()
                 rows = self.read_rows(name)
@@ -691,10 +610,7 @@ class ContractTests(unittest.TestCase):
                 self.assert_valid()
 
     def test_explicit_loss_cannot_exceed_declared_total(self):
-        for name, stream, event in (
-            ("app_events.csv", "app", "LOSS"),
-            ("sched_events.csv", "scheduler", "loss"),
-        ):
+        for name, stream, event in (("app_events.csv", "app", "LOSS"),):
             with self.subTest(file=name):
                 self.reset_run()
                 rows = self.read_rows(name)
@@ -707,8 +623,6 @@ class ContractTests(unittest.TestCase):
                     event=event,
                     dropped_count="2",
                 )
-                if name == "sched_events.csv":
-                    loss["cpu"] = "0"
                 rows.append(loss)
                 self.write_rows(name, rows)
                 status = self.read_json("status.json")

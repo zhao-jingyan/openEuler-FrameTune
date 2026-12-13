@@ -6,12 +6,10 @@
   "eligibility": {
     "performance_comparison": false,
     "request_latency": false,
-    "scheduler_attribution": false,
     "reasons": [
       "synthetic_fixture",
       "analysis_not_run"
     ]
   },
-  "metrics": null,
-  "thread_metrics": []
+  "metrics": null
 }

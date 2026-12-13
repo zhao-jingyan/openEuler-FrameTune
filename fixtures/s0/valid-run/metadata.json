@@ -25,25 +25,9 @@
       1
     ]
   },
-  "clock": {
-    "app_clock": "CLOCK_MONOTONIC",
-    "trace_clock": "mono",
-    "alignment": {
-      "state": "verified",
-      "offset_ns": 0,
-      "uncertainty_ns": 0,
-      "valid_from_trace_ns": 990000000,
-      "valid_to_trace_ns": 1070000000,
-      "evidence": "合成时间戳按同一数轴构造，仅供契约测试，不是 K2 实测。"
-    }
-  },
   "revision_submission": {
     "state": "verified",
     "evidence": "样例显式配对 SYNC_CONSUME 与 FRAME_SUBMIT，不是 K1 实测。"
-  },
-  "scheduler_trace": {
-    "path": "sched_trace.txt",
-    "format": "synthetic-text"
   },
   "threads": [
     {

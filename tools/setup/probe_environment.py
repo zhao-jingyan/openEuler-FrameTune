@@ -18,16 +18,6 @@ def read(path):
         return None
 
 
-def access(path):
-    try:
-        path.stat()
-        return "accessible"
-    except PermissionError:
-        return "denied"
-    except OSError:
-        return "unavailable"
-
-
 def command(*args):
     try:
         result = subprocess.run(args, capture_output=True, text=True, timeout=10)
@@ -42,9 +32,6 @@ def probe():
         if "=" in line:
             key, value = line.split("=", 1)
             release[key] = value.strip('"')
-    trace_roots = [Path("/sys/kernel/tracing"), Path("/sys/kernel/debug/tracing")]
-    trace_access = {str(path): access(path / "trace_clock") for path in trace_roots}
-    trace = next((path for path in trace_roots if trace_access[str(path)] == "accessible"), None)
     return {
         "probe_version": "1.0.0",
         "os_release": release,
@@ -61,18 +48,10 @@ def probe():
         "autogroup": read("/proc/self/autogroup"),
         "capabilities": [line for line in (read("/proc/self/status") or "").splitlines() if line.startswith("Cap")],
         "session": {name: os.environ.get(name) for name in ("XDG_SESSION_TYPE", "DISPLAY", "WAYLAND_DISPLAY", "XDG_RUNTIME_DIR")},
-        "tools": {tool: shutil.which(tool) for tool in ("cmake", "c++", "qmake6", "qmake-qt6", "trace-cmd", "Xorg", "startx")},
+        "tools": {tool: shutil.which(tool) for tool in ("cmake", "c++", "qmake6", "qmake-qt6", "Xvfb")},
         "qt_packages": command("rpm", "-q", "qt6-qtbase", "qt6-qtbase-gui", "qt6-qtbase-devel", "qt6-qtdeclarative", "qt6-qtdeclarative-devel"),
-        "tracefs": {
-            "path": str(trace) if trace else None,
-            "access": trace_access,
-            "clock": read(trace / "trace_clock") if trace else None,
-            "events": {name: {"present": bool(trace and access(trace / "events/sched" / name / "enable") == "accessible"),
-                              "writable": bool(trace and os.access(trace / "events/sched" / name / "enable", os.W_OK))}
-                       for name in ("sched_wakeup", "sched_wakeup_new", "sched_switch", "sched_migrate_task", "sched_process_exit")},
-        },
         "virtualization": command("systemd-detect-virt"),
-        "verification": {"qt_graphics": "unverified", "nice_restore": "unverified", "trace_clock_alignment": "unverified"},
+        "verification": {"qt_graphics": "unverified"},
     }
 
 
