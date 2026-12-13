@@ -1,4 +1,4 @@
-"""只比较冻结 T6/U2 上三个软件渲染线程是否加入同一个 RTG。"""
+"""比较 Vanilla、Frame RTG 和 Frame RTG + Dependencies 三套条件。"""
 
 import argparse
 import json
@@ -14,7 +14,7 @@ from tools.lib.ui_run import helper_values, planned_submit_metrics, validate_hin
 
 
 SCENE = "T6-helper-detached"
-ARMS = ("control", "treatment")
+ARMS = ("frame-rtg", "frame-rtg-deps")
 NAMES = {f"llvmpipe-{i}" for i in range(4)}
 JOIN = NAMES - {"llvmpipe-0"}
 PAIRS = 10
@@ -31,7 +31,7 @@ def verify_membership(run, arm):
                    for event in ("ready", "done"))
     details = ready["details"]
     before, after = details["mesa_members"], done["details"]["mesa_released"]
-    targets = JOIN if arm == "treatment" else set()
+    targets = JOIN if arm == "frame-rtg-deps" else set()
     if (details["render_loop"] != "threaded" or details["graphics_backend"] != "opengl" or
             "llvmpipe" not in details["mesa_renderer"].lower() or set(before) != NAMES or set(after) != NAMES):
         raise ValueError("软件渲染器或 worker 集合不符合实验约定")
@@ -50,7 +50,7 @@ def verify_membership(run, arm):
                 not priority_ok):
             raise ValueError(f"{name} 的身份、入组、实际提权或退出证据不符：{a} → {b}")
         used.add(a["tid"])
-    evidence = validate_hints(run, "u0" if arm == "vanilla" else "u2", extra_joined=len(targets))
+    evidence = validate_hints(run, arm, extra_joined=len(targets))
     if arm == "vanilla" and group is not None:
         raise ValueError("vanilla 不应有 RTG 组")
     return dict(renderer=details["mesa_renderer"], before=before, after=after, **evidence)
@@ -63,10 +63,10 @@ def pairs_summary(runs, pairs):
         a, b = (rows[arm] for arm in ARMS)
         paired.append(dict(pair=i, delta={key: b[key] - a[key] for key in METRICS
                                           if a[key] is not None and b[key] is not None}))
-    return dict(pairs=paired, metrics={key: dict(control=median([r["metrics"][key] for r in runs
-                                    if r["arm"] == "control" and r["metrics"][key] is not None]),
-                                 treatment=median([r["metrics"][key] for r in runs
-                                    if r["arm"] == "treatment" and r["metrics"][key] is not None]),
+    return dict(pairs=paired, metrics={key: dict(frame_rtg=median([r["metrics"][key] for r in runs
+                                    if r["arm"] == "frame-rtg" and r["metrics"][key] is not None]),
+                                 frame_rtg_deps=median([r["metrics"][key] for r in runs
+                                    if r["arm"] == "frame-rtg-deps" and r["metrics"][key] is not None]),
                                  paired_delta=median(deltas), lower=sum(d < 0 for d in deltas),
                                  higher=sum(d > 0 for d in deltas), ties=sum(d == 0 for d in deltas))
                             for key in METRICS if (deltas := [p["delta"][key] for p in paired if key in p["delta"]])})
@@ -86,8 +86,8 @@ def main():
     output.mkdir(parents=True)
     pairs = 5 if args.block else 1 if args.smoke else PAIRS
     vanilla = args.block in (1, 4)
-    setup = "S0-matched" if vanilla else "S3-frame-rtg"
-    record = dict(scene=SCENE, setup=setup, variant="U2-LP3", status="running", smoke=args.smoke, block=args.block,
+    setup = "vanilla-kernel" if vanilla else "frame-rtg-kernel"
+    record = dict(scene=SCENE, setup=setup, variant="three-arm", status="running", smoke=args.smoke, block=args.block,
                   pairs=pairs, demo_sha256=摘要(args.demo_bin), source_bundle_sha256=摘要(args.source_bundle), runs=[])
     display, reference, renderer = None, {}, None
 
@@ -109,11 +109,9 @@ def main():
                 config["run_id"] = label
                 path = output / f"{label}.json"
                 path.write_text(json.dumps(config, indent=2) + "\n")
-                rtg_args = [] if vanilla else ["--demo-arg=--rtg-profile", "--demo-arg=u2"]
                 run = Path(运行([sys.executable, "-m", "runner", "--config", str(path), "--output-root",
                                str(output / "runs"), "--demo-bin", str(args.demo_bin.resolve()),
-                               *rtg_args, "--demo-arg=--mesa-worker-experiment",
-                               f"--demo-arg={arm}"]).splitlines()[-1])
+                               "--demo-arg=--arm", f"--demo-arg={arm}"]).splitlines()[-1])
                 evidence = verify_membership(run, arm)
                 renderer = renderer or evidence["renderer"]
                 if evidence["renderer"] != renderer:

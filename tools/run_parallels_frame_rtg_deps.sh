@@ -1,12 +1,12 @@
 #!/bin/bash
-# 只改用户态成员开关，黄金快照、内核、场景和指标保持原样。
+# 依次运行 Vanilla、Frame RTG 和 Frame RTG + Dependencies。
 set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 source "$repo/tools/lib/parallels_vm.sh"
 batch=${1-}
 mode=${2-}
-if [[ $# -gt 2 || ! $batch =~ ^ui-u2-lp3-[[:alnum:]-]+$ || ( -n $mode && $mode != --with-vanilla ) ]]; then
-  echo "用法：bash $0 ui-u2-lp3-<批次标识> [--with-vanilla]" >&2
+if [[ $# -gt 2 || ! $batch =~ ^frame-rtg-deps-[[:alnum:]-]+$ || ( -n $mode && $mode != --with-vanilla ) ]]; then
+  echo "用法：bash $0 frame-rtg-deps-<批次标识> [--with-vanilla]" >&2
   exit 2
 fi
 out="$repo/results/$batch"
@@ -15,10 +15,13 @@ source_sha=c0882c95683276f26e15edb1469994fbb295a0b59585a2f2aab0d25f22233269
 printf '%s  %s\n' "$source_sha" "$frozen" | shasum -a 256 -c
 lock_vm
 mkdir "$out"
-files=(demo/main.cpp tools/__init__.py tools/lib/__init__.py tools/lib/runtime.py
+files=(demo/main.cpp src/frametune/CMakeLists.txt
+       src/frametune/backend/linux_rtg.cpp src/frametune/include/frametune/linux_rtg.hpp
+       src/frametune/tools/rtg_probe.cpp
+       tools/__init__.py tools/lib/__init__.py tools/lib/runtime.py
        tools/lib/ui_run.py
        tools/setup/__init__.py tools/setup/verify_boot_setup.py tools/setup/probe_environment.py
-       tools/run_u2_llvmpipe_experiment.py)
+       tools/run_frame_rtg_deps_experiment.py)
 tar -C "$repo" -czf "$out/overlay.tar.gz" "${files[@]}"
 overlay_sha=$(shasum -a 256 "$out/overlay.tar.gz" | awk '{print $1}')
 trap 'rc=$?; trap - EXIT; restore || rc=1; rmdir "$lock" || rc=1; exit "$rc"' EXIT
@@ -48,7 +51,7 @@ run_pair_batch() {
   local label=$1 rc=0
   shift
   remote "cd '$batch' && env -u LD_PRELOAD -u QSG_NO_VSYNC -u FRAMETUNE_SWAP_TRACE \
-    $guest_python -m tools.run_u2_llvmpipe_experiment --output '$label' --demo-bin ./frametune-demo \
+    $guest_python -m tools.run_frame_rtg_deps_experiment --output '$label' --demo-bin ./frametune-demo \
     --source-bundle overlay.tar.gz $*" || rc=$?
   copy_from_guest "$batch/$label" "$out/$label"
   return "$rc"
@@ -56,13 +59,13 @@ run_pair_batch() {
 if [[ $mode == --with-vanilla ]]; then
   for block in 1 2 3 4; do
     case $block in
-      1|4) prepare S0-matched ;;
-      2|3) prepare S3-frame-rtg ;;
+      1|4) prepare vanilla-kernel ;;
+      2|3) prepare frame-rtg-kernel ;;
     esac
     run_pair_batch "block-$block" --block "$block"
   done
 else
-  prepare S3-frame-rtg
+  prepare frame-rtg-kernel
   run_pair_batch smoke --smoke
   run_pair_batch data
 fi

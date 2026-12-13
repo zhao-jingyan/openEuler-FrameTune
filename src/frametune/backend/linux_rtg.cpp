@@ -60,7 +60,7 @@ struct RtgGroupData {
     int command;
     int group_id;
     int group_type;
-    int rt_count;
+    int reserved;
     int tid_count;
     int tids[kMaxTids];
 };
@@ -225,15 +225,14 @@ RtgResult<int> LinuxRtg::enabled()
     return {static_cast<int>(result.value->value), RtgError::None, 0, {}};
 }
 
-RtgResult<int> LinuxRtg::createGroup(RtgPriorityType type, int rt_thread_count)
+RtgResult<int> LinuxRtg::createGroup(RtgPriorityType type)
 {
-    if (!validPriorityType(type) || rt_thread_count <= 0)
+    if (!validPriorityType(type))
         return failure<int>(RtgError::InvalidArgument, EINVAL, "RTG 分组参数无效");
 
     RtgGroupData data{};
     data.command = kCreateGroup;
     data.group_type = static_cast<int>(type);
-    data.rt_count = rt_thread_count;
     const auto result = ioctlValue(setRtgRequest(), &data);
     if (!result)
         return failure<int>(result.error, result.system_error, result.detail);

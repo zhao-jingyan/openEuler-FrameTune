@@ -1,6 +1,6 @@
 # tools
 
-当前只保留 U2-LP3 实验闭环。
+当前只保留三组实验闭环：Vanilla、Frame RTG、Frame RTG + Dependencies。
 
 ## 共享库
 
@@ -16,9 +16,9 @@
 
 | 路径 | 职责 |
 | --- | --- |
-| `run_parallels_u2_llvmpipe.sh` | 宿主侧依次运行 Vanilla、U2、U2-LP3 |
-| `run_u2_llvmpipe_experiment.py` | 来宾侧执行一组对照 |
-| `analyze_u2_llvmpipe_recheck.py` | 离线审核并复算三组结果 |
+| `run_parallels_frame_rtg_deps.sh` | 宿主侧依次运行三组实验 |
+| `run_frame_rtg_deps_experiment.py` | 来宾侧执行一组对照 |
+| `analyze_frame_rtg_deps_recheck.py` | 离线审核并复算三组结果 |
 
 ## 环境入口
 
@@ -27,5 +27,5 @@
 | `setup/verify_boot_setup.py` | 验收启动内核 |
 | `setup/probe_environment.py` | 记录 CPU、cgroup、图形和模块环境 |
 | `setup/prepare_rtg_kernel_source.sh` | 准备固定 openEuler 内核源码 |
-| `setup/build_kernel_setup.sh` | 构建 S0-matched 或 S3-frame-rtg 内核 |
+| `setup/build_kernel_setup.sh` | 构建 `vanilla-kernel` 或 `frame-rtg-kernel` |
 | `setup/make_experiment_bundle.py` | 生成来宾源码包 |

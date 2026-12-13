@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "title": "FrameTune S0 契约 v1",
+  "title": "FrameTune 数据契约 v1",
   "description": "JSON 文档与解码后的 CSV 记录定义；x-csv-files 规定文件、定义与列顺序。",
   "$defs": {
     "thread": {

@@ -49,8 +49,7 @@ constexpr qint64 maxSlots = 120'000;
 constexpr qint64 burstCycle = 60, burstActive = 10;
 volatile std::sig_atomic_t stopSignal = 0;
 
-enum class RtgPolicy { None, U2 };
-enum class MesaExperiment { Off, Vanilla, Control, Treatment };
+enum class Arm { Vanilla, FrameRtg, FrameRtgDeps };
 
 qint64 nowNs();
 
@@ -70,7 +69,7 @@ public:
         if (!frametune::LinuxRtg::available())
             throw std::runtime_error("当前内核没有 RTG 控制节点");
         require(rtg_.enable(), "启用 RTG");
-        const auto group = rtg_.createGroup(frametune::RtgPriorityType::Vip, 5);
+        const auto group = rtg_.createGroup(frametune::RtgPriorityType::Vip);
         require(group, "创建 RTG 分组");
         group_id_ = *group.value;
         require(rtg_.setFrameAttributes(
@@ -417,8 +416,7 @@ QString graphicsName(QSGRendererInterface::GraphicsApi api)
 
 class Run : public QObject {
 public:
-    Run(const QString &runDirectory, RtgPolicy policy, MesaExperiment experiment)
-        : directory(runDirectory), policy(policy), experiment(experiment)
+    Run(const QString &runDirectory, Arm arm) : directory(runDirectory), arm(arm)
     {
         const auto config = readConfig(directory);
         runId = config.value("run_id").toString();
@@ -428,16 +426,14 @@ public:
         const auto scene = workload.value("scene_id").toString();
         const bool withHelper = scene == "waveform-burst-helper-detached-v1";
         burst = scene == "waveform-burst-v1" || withHelper;
-        if (experiment != MesaExperiment::Off && (scene != "waveform-burst-helper-detached-v1" ||
-            policy != (experiment == MesaExperiment::Vanilla ? RtgPolicy::None : RtgPolicy::U2)))
-            throw std::runtime_error("软件渲染组成员实验仅用于 T6 detached 的 vanilla 或 U2");
-        if (experiment == MesaExperiment::Vanilla && frametune::LinuxRtg::available())
+        if (scene != "waveform-burst-helper-detached-v1")
+            throw std::runtime_error("demo 只支持 T6 detached 场景");
+        if (arm == Arm::Vanilla && frametune::LinuxRtg::available())
             throw std::runtime_error("vanilla 不应暴露 RTG 控制接口");
         if (config.value("schema_version").toString() != version ||
             !QRegularExpression("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$").match(runId).hasMatch() ||
-            (!withHelper && scene != "waveform-v1") || profile != "heavy" ||
-            !measurement.value("start_at_ns").isNull())
-            throw std::runtime_error("demo 只支持 U2-LP3 的 T6 突发 UI 配置");
+            profile != "heavy" || !measurement.value("start_at_ns").isNull())
+            throw std::runtime_error("demo 只支持 Frame RTG 的 T6 突发 UI 配置");
         const auto samples = workload.value("samples_per_update").toInteger(-1);
         const auto rounds = workload.value("transforms_per_sample").toInteger(-1);
         const auto inputSeed = workload.value("seed").toInteger(-1);
@@ -459,7 +455,7 @@ public:
         // 基本循环的两个角色使用同一个缓冲区和线程身份。
         gui.events.reserve(gui.events.capacity() + render.events.capacity());
         gui.begin();
-        if (policy != RtgPolicy::None)
+        if (arm != Arm::Vanilla)
             rtgController = std::make_unique<RtgController>(int(gui.tid));
         if (withHelper)
             helper = std::make_unique<FrameHelper>(size_t(slotCount), seed);
@@ -489,7 +485,7 @@ public:
                 renderLane().record({nowNs(), FrameBegin, 0, 0, frame});
         }, Qt::DirectConnection);
         connect(window.get(), &QQuickWindow::beforeRendering, this, [this] {
-            if (this->experiment != MesaExperiment::Off && !swapInitialized) {
+            if (!swapInitialized) {
                 if (auto *context = QOpenGLContext::currentContext())
                     renderer = QString::fromLatin1(reinterpret_cast<const char *>(context->functions()->glGetString(GL_RENDERER)));
             }
@@ -543,8 +539,7 @@ private:
     static constexpr qint64 maxRunNs = 600'000'000'000;
     QDir directory;
     QString runId, backend;
-    RtgPolicy policy;
-    MesaExperiment experiment;
+    Arm arm;
     QJsonObject membership;
     QJsonObject mesaMembers;
     QString renderer;
@@ -570,7 +565,7 @@ private:
 
     bool mesaTarget(const QString &name) const
     {
-        return experiment == MesaExperiment::Treatment && name != "llvmpipe-0";
+        return arm == Arm::FrameRtgDeps && name != "llvmpipe-0";
     }
 
     QJsonObject mesaSnapshot(bool join, bool released = false)
@@ -668,15 +663,13 @@ private:
                             return;
                         }
                     }
-                    if (experiment != MesaExperiment::Off) {
-                        try {
-                            if (actualBackend != "opengl" || !render.tid || !renderer.contains("llvmpipe", Qt::CaseInsensitive))
-                                throw std::runtime_error("需要线程化 OpenGL llvmpipe 渲染器");
-                            mesaMembers = mesaSnapshot(true);
-                        } catch (const std::exception &error) {
-                            fail(QString::fromUtf8(error.what()), 6);
-                            return;
-                        }
+                    try {
+                        if (actualBackend != "opengl" || !render.tid || !renderer.contains("llvmpipe", Qt::CaseInsensitive))
+                            throw std::runtime_error("需要线程化 OpenGL llvmpipe 渲染器");
+                        mesaMembers = mesaSnapshot(true);
+                    } catch (const std::exception &error) {
+                        fail(QString::fromUtf8(error.what()), 6);
+                        return;
                     }
                     backend = actualBackend;
                     ready = true;
@@ -847,7 +840,7 @@ private:
             code = 6;
         }
         QJsonObject released;
-        if (experiment != MesaExperiment::Off && !code && !mesaMembers.isEmpty()) {
+        if (!code && !mesaMembers.isEmpty()) {
             try {
                 if (mesaSnapshot(false) != mesaMembers)
                     throw std::runtime_error("运行前后 Mesa RTG 成员或实际优先级不一致");
@@ -903,40 +896,35 @@ int main(int argc, char **argv)
         return 0;
     }
     if (argc == 2 && QByteArray(argv[1]) == "--help") {
-        std::puts("frametune-demo --run-dir DIR [--rtg-profile u2]\n"
-                  "运行 T6 突发 UI 并导出应用事件；--rtg-profile u2 把 GUI/Render 加入 Frame RTG。");
+        std::puts("frametune-demo --run-dir DIR --arm vanilla|frame-rtg|frame-rtg-deps\n"
+                  "vanilla 不建立 RTG；frame-rtg 加入 GUI/Render；"
+                  "frame-rtg-deps 再加入三个 llvmpipe 渲染 worker。");
         return 0;
     }
     QString directory;
-    RtgPolicy policy = RtgPolicy::None;
-    MesaExperiment experiment = MesaExperiment::Off;
+    Arm arm = Arm::Vanilla;
+    bool armSeen = false;
     for (int index = 1; index < argc; ++index) {
         const QByteArray argument(argv[index]);
         if (argument == "--run-dir" && index + 1 < argc) {
             directory = QString::fromLocal8Bit(argv[++index]);
-        } else if (argument == "--rtg-profile" && index + 1 < argc && policy == RtgPolicy::None) {
+        } else if (argument == "--arm" && index + 1 < argc && !armSeen) {
             const QByteArray name(argv[++index]);
-            if (name == "u2") policy = RtgPolicy::U2;
+            if (name == "vanilla") arm = Arm::Vanilla;
+            else if (name == "frame-rtg") arm = Arm::FrameRtg;
+            else if (name == "frame-rtg-deps") arm = Arm::FrameRtgDeps;
             else {
-                std::fputs("只支持 --rtg-profile u2\n", stderr);
+                std::fputs("未知实验组；只支持 vanilla、frame-rtg、frame-rtg-deps\n", stderr);
                 return 2;
             }
-        } else if (argument == "--mesa-worker-experiment" && index + 1 < argc && experiment == MesaExperiment::Off) {
-            const QByteArray name(argv[++index]);
-            if (name == "vanilla") experiment = MesaExperiment::Vanilla;
-            else if (name == "control") experiment = MesaExperiment::Control;
-            else if (name == "treatment") experiment = MesaExperiment::Treatment;
-            else {
-                std::fputs("未知 Mesa worker 实验组\n", stderr);
-                return 2;
-            }
+            armSeen = true;
         } else {
             std::fputs("无效参数；请运行 frametune-demo --help\n", stderr);
             return 2;
         }
     }
-    if (directory.isEmpty()) {
-        std::fputs("用法：frametune-demo --run-dir DIR [--rtg-profile u2]\n", stderr);
+    if (directory.isEmpty() || !armSeen) {
+        std::fputs("用法：frametune-demo --run-dir DIR --arm vanilla|frame-rtg|frame-rtg-deps\n", stderr);
         return 2;
     }
     if (qEnvironmentVariableIsEmpty("DISPLAY") && qEnvironmentVariableIsEmpty("WAYLAND_DISPLAY")) {
@@ -953,7 +941,7 @@ int main(int argc, char **argv)
         return 3;
     }
     try {
-        Run run(directory, policy, experiment);
+        Run run(directory, arm);
         return app.exec();
     } catch (const std::exception &error) {
         std::fprintf(stderr, "%s\n", error.what());

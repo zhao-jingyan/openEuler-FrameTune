@@ -1,4 +1,4 @@
-"""审核四个启动块，分开报告跨内核比较和同内核配对。"""
+"""审核四个启动块，复算三套实验组的结果。"""
 
 import argparse
 from collections import defaultdict
@@ -9,18 +9,22 @@ from statistics import median
 from experiments.ui_bench import scene_config
 from tools.lib.runtime import 摘要
 from tools.lib.ui_run import helper_values
-from tools.run_u2_llvmpipe_experiment import ARMS, METRICS, SCENE, pairs_summary, verify_membership
+from tools.run_frame_rtg_deps_experiment import ARMS, METRICS, SCENE, pairs_summary, verify_membership
 from tools.validate_run import validate_run
 
 
-SETUPS = ("S0-matched", "S3-frame-rtg", "S3-frame-rtg", "S0-matched")
+SETUPS = ("vanilla-kernel", "frame-rtg-kernel", "frame-rtg-kernel", "vanilla-kernel")
+# 只用于读取已归档原始批次；新批次使用上面的语义名称。
+ARCHIVED_SETUPS = ("S0-matched", "S3-frame-rtg", "S3-frame-rtg", "S0-matched")
+ARCHIVED_ARM_NAMES = ("control", "treatment")
+ARCHIVED_ARMS = dict(zip(ARCHIVED_ARM_NAMES, ARMS))
 
 
-def expected_order(block):
+def expected_order(block, arms=ARMS):
     order = []
     for pair in range(1, 6):
-        arms = ("vanilla",) if block in (1, 4) else ARMS if (pair + (block == 3)) % 2 else ARMS[::-1]
-        order.extend((pair, arm) for arm in arms)
+        current = ("vanilla",) if block in (1, 4) else arms if (pair + (block == 3)) % 2 else arms[::-1]
+        order.extend((pair, arm) for arm in current)
     return order
 
 
@@ -29,21 +33,23 @@ def summarize(batch):
     paired, boots, runs, helper, renderers = [], [], set(), {}, set()
     demo, overlay = (摘要(batch / name) for name in ("frametune-demo", "overlay.tar.gz"))
     for block, setup in enumerate(SETUPS, 1):
+        archived_setup = ARCHIVED_SETUPS[block - 1]
         root = batch / f"block-{block}"
         report, boot = (json.loads((root / name).read_text()) for name in ("experiment.json", "verify_boot_setup.json"))
         boot_id = boot["actual"]["boot_id"]
-        if (report["status"], report["scene"], report["setup"], report["block"], report["smoke"],
+        if (report["status"], report["scene"], report["block"], report["smoke"],
                 report["pairs"], report["demo_sha256"], report["source_bundle_sha256"]) != (
-                    "completed", SCENE, setup, block, False, 5, demo, overlay):
+                    "completed", SCENE, block, False, 5, demo, overlay) or report["setup"] not in (setup, archived_setup):
             raise ValueError(f"启动块 {block} 身份不符")
-        if not boot["passed"] or boot["setup_id"] != setup or not boot_id or boot_id in boots:
+        if not boot["passed"] or boot["setup_id"] not in (setup, archived_setup) or not boot_id or boot_id in boots:
             raise ValueError(f"启动块 {block} 未通过独立启动验收")
         boots.append(boot_id)
-        if [(row["pair"], row["arm"]) for row in report["runs"]] != expected_order(block):
+        actual_order = [(row["pair"], row["arm"]) for row in report["runs"]]
+        if actual_order not in (expected_order(block), expected_order(block, ARCHIVED_ARM_NAMES)):
             raise ValueError(f"启动块 {block} 缺轮次或顺序不符")
         for row in report["runs"]:
-            arm, i = row["arm"], row["pair"]
-            label = f"{SCENE}-{arm}-{i:02}"
+            raw_arm, arm, i = row["arm"], ARCHIVED_ARMS.get(row["arm"], row["arm"]), row["pair"]
+            label = f"{SCENE}-{raw_arm}-{i:02}"
             config = scene_config(SCENE)
             config["run_id"] = label
             config_path = root / f"{label}.json"
@@ -82,7 +88,7 @@ def summarize(batch):
                 raise ValueError(f"{label} 计划槽数不符")
             arms[arm].append(dict(block=block, run=i, metrics=metrics))
             if block in (2, 3):
-                paired.append(dict(row, pair=i + 5 * (block == 3)))
+                paired.append(dict(row, arm=arm, pair=i + 5 * (block == 3)))
     if len(renderers) != 1:
         raise ValueError("三组的图形路径不一致")
     result = {}

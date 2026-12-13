@@ -49,7 +49,7 @@ public:
     RtgResult<bool> disable();
     RtgResult<int> enabled();
 
-    RtgResult<int> createGroup(RtgPriorityType type, int rt_thread_count);
+    RtgResult<int> createGroup(RtgPriorityType type);
     RtgResult<int> addThread(int group_id, int tid, RtgPriorityType type);
     RtgResult<bool> setFrameAttributes(int group_id, int frame_rate, RtgPriorityType type);
     RtgResult<bool> beginFrame(int margin);

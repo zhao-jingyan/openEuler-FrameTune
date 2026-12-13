@@ -37,7 +37,7 @@ int smoke()
     if (report("启用 RTG", rtg.enable()))
         return 1;
 
-    const auto group = rtg.createGroup(frametune::RtgPriorityType::Vip, 5);
+    const auto group = rtg.createGroup(frametune::RtgPriorityType::Vip);
     if (report("创建 RTG 分组", group))
         return 1;
 

@@ -1,4 +1,4 @@
-"""生成 U2-LP3 使用的冻结 T6 突发 UI 配置。"""
+"""生成三组 Frame RTG 实验使用的冻结 T6 突发 UI 配置。"""
 
 import argparse
 import json

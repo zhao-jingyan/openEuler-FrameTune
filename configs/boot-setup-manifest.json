@@ -9,18 +9,17 @@
     ]
   },
   "setups": {
-    "S0-matched": {
+    "vanilla-kernel": {
       "build_tool_sha256": "a89fcb280c556481194cd4789998897e4e2b420d45898e5898d17552647846f7",
       "config_sha256": "022d0812c7e486f6ed4056363af5217a33e4878f2ec46d782d71d36babbad584",
-      "description": "与 S3 共用源码和 localmodconfig 的 Vanilla 基线；WALT/RTG 系列关闭",
+      "description": "与 Frame RTG 内核共用源码和 localmodconfig 的 Vanilla 基线；WALT/RTG 系列关闭",
       "expected_config": {
         "CONFIG_SCHED_WALT": "n",
         "CONFIG_SCHED_RTG": "n",
         "CONFIG_SCHED_RTG_FRAME": "n",
-        "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "n",
         "CONFIG_SCHED_RTG_DEBUG": "n"
       },
-      "kernel_patch_sha256": "65e63b6e4573059ea9ac3e805e063067e288c431e2a5dd958d6d5250eee8b8cb",
+      "kernel_patch_sha256": "4ff3fda741855e39f3d4eec5b42728b3340ec6e802998ded2a9715f4f7c54bb5",
       "kernel_release": "6.6.0-frametune-s0-matched+",
       "kernel_source_commit": "5078a3a23a1e1825ec136485173ec98668cdd640",
       "menuentry_id": null,
@@ -31,8 +30,8 @@
       "boot_config_sha256": "022d0812c7e486f6ed4056363af5217a33e4878f2ec46d782d71d36babbad584",
       "build_tools_revision": "dd42d2401dc54d2daf9fd45f4a2e06b4c5d59680"
     },
-    "S3-frame-rtg": {
-      "description": "Frame RTG，不启用 RT_THREAD_LIMIT",
+    "frame-rtg-kernel": {
+      "description": "WALT + RTG + Frame RTG",
       "kernel_release": "6.6.0-frametune-s3-frame-rtg+",
       "menuentry_title": "openEuler (6.6.0-frametune-s3-frame-rtg+) 24.03 (LTS-SP3)",
       "menuentry_id": null,
@@ -41,13 +40,12 @@
         "CONFIG_SCHED_WALT": "y",
         "CONFIG_SCHED_RTG": "y",
         "CONFIG_SCHED_RTG_FRAME": "y",
-        "CONFIG_SCHED_RTG_RT_THREAD_LIMIT": "n",
         "CONFIG_SCHED_RTG_DEBUG": "n"
       },
       "image_sha256": "d2b36612b70572cb299246e1912a08f6e6d49ac4050a905a822e7766b4e3bd05",
       "boot_config_sha256": "5bf70a3191043f1e6551b8899fae91e77b3823431f33563af4f2a92065ab2030",
       "kernel_source_commit": "5078a3a23a1e1825ec136485173ec98668cdd640",
-      "kernel_patch_sha256": "65e63b6e4573059ea9ac3e805e063067e288c431e2a5dd958d6d5250eee8b8cb",
+      "kernel_patch_sha256": "4ff3fda741855e39f3d4eec5b42728b3340ec6e802998ded2a9715f4f7c54bb5",
       "shared_base_config_sha256": "00db7ad37fcd3657dd0ffb9c75e56952c8c2f6eb2f9689609e0eb2ce215fb258",
       "status": "boot_verified",
       "build_tools_revision": "c044c9e1a6634ec2ab0f252827ecae379794c80a",
@@ -59,7 +57,7 @@
     "shared_base_config_sha256": "00db7ad37fcd3657dd0ffb9c75e56952c8c2f6eb2f9689609e0eb2ce215fb258",
     "system_trusted_keys": "",
     "system_trusted_keys_reason": "固定源码树缺少发行版 config 引用的 certs/openeuler-cert.pem，因此统一设空。",
-    "patch_sha256": "65e63b6e4573059ea9ac3e805e063067e288c431e2a5dd958d6d5250eee8b8cb",
+    "patch_sha256": "4ff3fda741855e39f3d4eec5b42728b3340ec6e802998ded2a9715f4f7c54bb5",
     "boot_selection": "完整 GRUB menuentry title；不使用序号。"
   }
 }
