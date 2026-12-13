@@ -113,6 +113,23 @@ class AnalyzeRun(unittest.TestCase):
             analyze(self.run)
         self.assertEqual((self.run / "summary.json").read_bytes(), summary)
 
+    def test_burst_idle_slots_do_not_change_frame_miss_denominator(self):
+        config = {
+            "measurement": {"start_at_ns": 0},
+            "workload": {"scene_id": "waveform-burst-v1", "update_period_ns": 10,
+                         "stage_budget_ns": 5},
+        }
+        events = [
+            {"event": "UPDATE_SKIPPED", "timestamp_ns": 99, "planned_ns": 90},
+            {"event": "UPDATE_REQUEST", "timestamp_ns": 600, "planned_ns": 600, "revision": 1},
+            {"event": "FRAME_SUBMIT", "timestamp_ns": 611, "revision": 1},
+        ]
+        metrics, _ = app_metrics(events, config, 90, 610, clean=True, verified=True)
+        self.assertEqual(metrics["update_planned_count"], 2)
+        self.assertEqual(metrics["update_skipped_count"], 1)
+        self.assertEqual(metrics["frame_requested_count"], 1)
+        self.assertEqual(metrics["frame_deadline_miss_rate"], 1.0)
+
     def test_frame_deadline_buckets_and_lateness(self):
         events = []
         for revision, planned in enumerate((0, 10, 20, 30), start=1):

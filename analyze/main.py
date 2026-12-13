@@ -10,6 +10,7 @@ import sys
 import tempfile
 
 from tools.validate_run import SCHEMA_PATH, _check_schema, _read_json, validate_run
+from tools.ui_schedule import planned_count
 
 from .scheduler import scheduler_metrics
 
@@ -68,8 +69,7 @@ def app_metrics(events, config, lower, upper, clean, verified):
     metrics.update(
         stage_count=len(stages), stage_over_budget_count=over_budget,
         stage_over_budget_ratio=over_budget / len(stages) if stages else None,
-        update_planned_count=((upper - first_slot + period - 1) // period
-                              - (lower - first_slot + period - 1) // period),
+        update_planned_count=planned_count(config["workload"], first_slot, lower, upper),
         update_requested_count=len(requests) if clean else None,
         update_skipped_count=skipped if clean else None,
         update_late_count=sum(row["timestamp_ns"] > row["planned_ns"] for row in requests) if clean else None,

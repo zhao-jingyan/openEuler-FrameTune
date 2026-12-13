@@ -10,6 +10,11 @@ from pathlib import Path
 
 from jsonschema import Draft202012Validator
 
+if __name__ == "__main__":
+    from ui_schedule import active_slot, planned_count
+else:
+    from tools.ui_schedule import active_slot, planned_count
+
 
 SCHEMA_PATH = Path(__file__).resolve().parents[1] / "schemas/contract-v1.schema.json"
 DECIMAL = re.compile(r"-?(?:0|[1-9][0-9]*)")
@@ -263,7 +268,9 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
     requests, updates, stages, consumed, submitted = {}, set(), {}, {}, set()
     last_timestamp = {}
     start = config["measurement"]["start_at_ns"]
-    period = config["workload"]["update_period_ns"]
+    workload = config["workload"]
+    period = workload["update_period_ns"]
+    duration = config["measurement"]["warmup_ns"] + config["measurement"]["duration_ns"]
     for event in app:
         kind, key, ts = event["event"], event["thread_key"], event["timestamp_ns"]
         if kind != "LOSS":
@@ -282,6 +289,8 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
             check(uid not in updates, "update_id 重复")
             updates.add(uid)
             if start is not None:
+                check(active_slot(workload, uid - 1) and (uid - 1) * period < duration,
+                      "更新事件必须位于运行窗口内的活动槽")
                 check(event["planned_ns"] == start + (uid - 1) * period, "更新计划时间与绝对序列不一致")
                 check(ts >= event["planned_ns"], "更新请求或跳过标记早于计划时间")
             if kind == "UPDATE_REQUEST":
@@ -320,9 +329,8 @@ def validate_run(path: Path, *, parsed=None, include_summary=True) -> list[str]:
             if event["revision"] in requests:
                 check(ts >= requests[event["revision"]], "修订事件早于请求")
     if complete and app_clean and start is not None:
-        duration = config["measurement"]["warmup_ns"] + config["measurement"]["duration_ns"]
-        count = (duration + period - 1) // period
-        check(len(updates) == count and (not updates or (min(updates) == 1 and max(updates) == count)),
+        count = planned_count(workload, start, start, start + duration)
+        check(len(updates) == count,
               "绝对更新计划存在未报告的请求/跳过，或 update_id 越界")
         check(all(event["event"] == "STAGE_END" for event in stages.values()), "完整运行存在未结束阶段")
     if app_clean:

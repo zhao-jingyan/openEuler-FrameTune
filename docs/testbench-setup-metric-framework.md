@@ -46,6 +46,8 @@ F1、F2 沿用现有 `e1-light`、`e1-heavy` 输入和 60 Hz 帧周期；F3 沿�
 
 场景配置还须固定 seed、worker 工作量、预热期、采样时长、输入计划时间和重复次数。跨 setup 必须重放同一 UI 请求序列和后台负载，不得因策略改变任务量或 deadline。UI burst 空闲的 50 个周期没有 UI 请求，不计入掉帧分母。
 
+在仓库根目录运行 `python -m experiments.ui_bench T5-ui-burst-idle` 可以生成该场景的 runner JSON，其余场景使用上表 ID。F3 保留原有的 16,666,667 ns 槽周期；绝对槽号的每组 60 槽中前 10 槽有工作，后 50 槽不生成请求或跳过记录。固定 500 ms 预热和 3 s 采样时，F3 有 10 个预热计划槽、30 个采样计划槽。活动槽错过派发记为 `UPDATE_SKIPPED`，与空闲槽区分；掉帧率仍按实际发出的请求计算，并并列报告计划、请求和跳过数量。
+
 ### 2. Setup：分开 User 信息和 Kernel 响应
 
 第一轮固定六级策略梯。每级都运行相同 Test bench；相邻级只增加一类 User 信息或控制。
@@ -74,6 +76,21 @@ U5 的关系语义固定为“测试定义的相关 worker 与 UI/Render 线程�
 - **按时提交率：** 截止内提交的请求数除以应提交请求数，与掉帧率互为补充，报告原始分子/分母。
 
 时延分布（至少中位数、p95；样本量足够时报告 p99）用于解释长尾，但不能替代掉帧率。报告请求数、未提交数和跳过/丢失的输入；若测量点是应用软件提交而非显示器实际呈现，结果必须称为“提交”，不得称为实际显示完成。
+
+## 现有实现对照：首轮可行性审计
+
+| 项目 | 现有基础 | 缺口/边界 |
+| --- | --- | --- |
+| F1/F2 连续 UI | `e1-light.json`、`e1-heavy.json` 和 Qt waveform 已支持固定 60 Hz、seed、工作量、预热与采样窗 | 可以沿用；需生成六个场景的独立冻结配置和 setup manifest |
+| B0/B2/B3 后台 | runner 支持 worker 数及持续负载；已有 B0/B2/B3 语义与数据 | 沿用相同配置摘要和 worker 时间线 |
+| F3 UI burst | bench 分支已接通 demo、runner、校验器和 analyzer 的活动槽规则 | 待在 Linux/Qt 来宾用真实提交记录做端到端验收 |
+| U2 UI/Render group | Linux RTG ABI 支持 create group 和按 TID add thread；当前 demo 会创建 VIP 组并添加 GUI/Render TID | 需增加可选“只建组/加线程、不 Begin/End、不设阶段 margin”策略；创建组本身的 RTG 调度影响属于该策略响应的一部分 |
+| U3 Frame window | ABI 支持调用线程当前 RTG 组上的 Begin/End | 可用固定 Begin(0)/End 表达窗口，不发送阶段 margin；需验证跨 GUI/Render 调用的帧配对和目标组一致 |
+| U4 Frame stages | demo 已有 Build、Render、Submit margin 调用 | 需把它冻结成策略 profile，核对 OH 阶段语义及时点；Submit margin 当前发生在软件提交记录之后，不能解释同一帧提交结果 |
+| U5 related workers | ABI 可按 TID 将 worker 加入 RTG 组；后台 worker 为独立进程，可从 runner 握手获得 PID/TID | 内核每组最多 5 个 TID，GUI/Render 占两席，四路竞争不能全部入组。现有 CPU worker 不参与帧生产；仅指定一个 worker 入组只能测成员关系干预，不能视作真实帧依赖。无 worker 的场景没有这一干预。另须验证入组优先级与组负载 |
+| 提交与掉帧指标 | analyzer 按活动槽计算计划数，迟交或未提交计入实际请求的 deadline miss，跳过单列 | 来宾验收须证明 `planned = requested + skipped`，同时报告计划到软件提交时延和后台吞吐 |
+
+这个审计表用于限定实现工作：先让 F3 事件计划、校验和分析形成完整闭环，再接入 U2–U5 策略；不重做 VM，也不重跑已经有效的 Phase A 条件。
 
 ## 下一阶段工作计划
 

@@ -42,6 +42,7 @@ namespace {
 constexpr auto version = "1.0.0";
 constexpr qint64 nsPerMs = 1'000'000;
 constexpr qint64 maxSlots = 120'000;
+constexpr qint64 burstCycle = 60, burstActive = 10;
 volatile std::sig_atomic_t stopSignal = 0;
 
 class RtgController {
@@ -351,11 +352,13 @@ public:
         const auto workload = config.value("workload").toObject();
         const auto measurement = config.value("measurement").toObject();
         const auto profile = workload.value("profile").toString();
+        const auto scene = workload.value("scene_id").toString();
+        burst = scene == "waveform-burst-v1";
         if (config.value("schema_version").toString() != version ||
             !QRegularExpression("^[A-Za-z0-9][A-Za-z0-9._-]{0,95}$").match(runId).hasMatch() ||
-            workload.value("scene_id").toString() != "waveform-v1" ||
+            (scene != "waveform-v1" && !burst) || (burst && profile != "heavy") ||
             (profile != "light" && profile != "heavy") || !measurement.value("start_at_ns").isNull())
-            throw std::runtime_error("demo 需要 waveform-v1、light/heavy 和等待握手的 v1 配置");
+            throw std::runtime_error("demo 需要连续或突发波形及等待握手的 v1 配置");
         const auto samples = workload.value("samples_per_update").toInteger(-1);
         const auto rounds = workload.value("transforms_per_sample").toInteger(-1);
         const auto inputSeed = workload.value("seed").toInteger(-1);
@@ -381,7 +384,7 @@ public:
             rtgController = std::make_unique<RtgController>(int(gui.tid));
 
         window = std::make_unique<QQuickWindow>();
-        window->setTitle("FrameTune · waveform-v1");
+        window->setTitle(QStringLiteral("FrameTune · ") + scene);
         window->resize(960, 540);
         window->setPersistentGraphics(true);
         window->setPersistentSceneGraph(true);
@@ -468,6 +471,7 @@ private:
     std::atomic<bool> recording{false}, closing{false};
     bool swapInitialized = false, frameEnded = false;
     bool ready = false, drained = false, finished = false;
+    bool burst = false;
     qint64 period = 0, span = 0, slotCount = 0, start = 0, nextSlot = 1, revision = 0;
     qint64 frameCount = 0, frame = 0, paintedRevision = 0;
     quint64 seed = 0;
@@ -591,10 +595,11 @@ private:
         if (nextSlot <= slotCount) {
             const auto latest = time < end ? 1 + (time - start) / period : slotCount;
             // 迟到时只做当前槽位；更早的槽位明确跳过，绝对起点不变。
-            for (; nextSlot < latest || (time >= end && nextSlot <= slotCount); ++nextSlot)
+            for (; nextSlot < latest || (time >= end && nextSlot <= slotCount); advanceSlot())
                 gui.record({time, Skipped, nextSlot, 0, 0, 0, start + (nextSlot - 1) * period});
             if (nextSlot <= slotCount && nextSlot == latest) {
-                const auto id = nextSlot++;
+                const auto id = nextSlot;
+                advanceSlot();
                 ++revision;
                 recording.store(true, std::memory_order_release);
                 gui.record({time, Request, id, revision, 0, 0, start + (id - 1) * period});
@@ -620,6 +625,14 @@ private:
         } else {
             schedule(nextSlot <= slotCount ? start + (nextSlot - 1) * period : end);
         }
+    }
+
+    void advanceSlot()
+    {
+        ++nextSlot;
+        // 保留绝对槽号，但空闲槽不唤醒计时器，也不生成请求或跳过记录。
+        if (burst && (nextSlot - 1) % burstCycle == burstActive)
+            nextSlot += burstCycle - burstActive;
     }
 
     bool writeCsv(qint64 lost)

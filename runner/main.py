@@ -16,6 +16,7 @@ import time
 import uuid
 
 from tools.validate_run import SCHEMA_PATH, _check_schema, _read_json, _reject_constant, _unique_object, validate_run
+from tools.ui_schedule import BURST_SCENE
 
 ROOT = SCHEMA_PATH.parent.parent
 VERSION = "1.0.0"
@@ -429,8 +430,9 @@ def main(argv=None):
         if (config["data_origin"] != "measurement" or
                 config["measurement"]["start_at_ns"] is not None or
                 config["workload"]["profile"] not in ("light", "heavy") or
-                config["workload"]["scene_id"] != "waveform-v1"):
-            raise RunError("仅支持 measurement 且起点为 null 的 waveform-v1 轻/重档", 2)
+                config["workload"]["scene_id"] not in ("waveform-v1", BURST_SCENE) or
+                (config["workload"]["scene_id"] == BURST_SCENE and config["workload"]["profile"] != "heavy")):
+            raise RunError("仅支持等待起点握手的连续波形或重负载突发波形", 2)
         if config["strategy"]["kind"] != "default":
             raise RunError("runner 仅保留默认策略；控制由 demo 的 --rtg 内核路径执行", 2)
         config["run_id"] = f'{config["run_id"][:64]}-{uuid.uuid4().hex[:12]}'
